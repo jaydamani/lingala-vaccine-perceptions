@@ -32,11 +32,7 @@ questions:
   - id: first_impressions
     # When I say "vaccine", what is the first thing that comes to mind?
     text: "Soki nalobi \"mangwele\", likanisi nini eyei yo liboso?"
-    goal: The respondent's spontaneous associations with vaccines and the reason behind them.
-    probes:
-      - why they feel that way
-      - whether it differs by vaccine (childhood, COVID, measles)
-    max_follow_ups: 2
+    goal: What first comes to mind about vaccines, and why they think or feel that way.
     themes:
       side_effects_fear: Worry about side effects or harm from vaccines
       protection: Sees vaccines as protecting against disease
@@ -47,16 +43,14 @@ questions:
   - id: information_trust
     # Who do you usually hear about vaccines from?
     text: "Oyokaka makambo ya mangwele epai ya nani?"
-    goal: Which sources they hear from and which they trust.
-    probes:
-      - who they trust most and why
-      - anyone they distrust
-    max_follow_ups: 2
+    goal: Where they hear about vaccines, and whose word they trust and why.
     themes:
+      radio_tv_source: Gets vaccine information from radio or television
       social_media_source: Gets vaccine information from WhatsApp, Facebook or similar
       trust_health_workers: Trusts nurses, doctors or health centres on vaccines
       religious_influence: Church or faith shapes their view
       community_word: Hears from family, neighbours or community leaders
+      distrusts_source: Distrusts a source of vaccine information; name it in the summary
       other: Anything not covered above; describe it in the summary
 
   # A short factual question, so the children questions below can be skipped reliably.
@@ -64,8 +58,6 @@ questions:
     # Do you have children, or do you look after children at home?
     text: "Ozali na bana, to obokolaka bana na ndako na yo?"
     goal: Whether they have or look after children. A yes or no is enough.
-    probes: []
-    max_follow_ups: 0
     themes:
       has_children: Has or looks after children
       no_children: Has no children and looks after none
@@ -73,16 +65,12 @@ questions:
   - id: children_decisions
     # In your family, who makes the decision about children's vaccines?
     text: "Na libota na yo, nani azwaka mokano ya mangwele ya bana?"
-    goal: Who decides on children's vaccines and how.
-    probes:
-      - what influences the decision
-    max_follow_ups: 1
+    goal: Who decides about children's vaccines, and what shapes that decision.
     themes:
       mother_decides: The mother decides
       father_decides: The father decides
       joint_decision: Parents decide together
       relative_decides: A grandparent or other relative decides
-      pro_childhood_vaccines: Supports routine childhood vaccination
       other: Anything not covered above; describe it in the summary
     skip_if:
       question: household
@@ -92,10 +80,6 @@ questions:
     # The last time a child in your family was due a vaccine, how did it go?
     text: "Mbala ya suka oyo mwana na libota na yo asengelaki kozwa mangwele, ekendaki ndenge nini?"
     goal: Their recent practical experience of getting a child vaccinated, including anything that got in the way.
-    probes:
-      - whether the child got the vaccine, and if not, why
-      - how they were treated at the health centre
-    max_follow_ups: 2
     themes:
       vaccinated_on_time: The child was vaccinated without problems
       access_barriers: Distance, cost, wait times or stock-outs
@@ -107,12 +91,9 @@ questions:
       theme: no_children
 
   - id: own_vaccination
-    # Thinking about yourself, would you take a new vaccine if it were offered to you? Why?
-    text: "Mpo na yo moko, soki bapesi yo mangwele ya sika, okozwa yango? Mpo na nini?"
-    goal: Their own willingness to be vaccinated and the main reason.
-    probes:
-      - what would make them more or less willing
-    max_follow_ups: 2
+    # Thinking about yourself, would you take a new vaccine if it were offered to you?
+    text: "Mpo na yo moko, soki bapesi yo mangwele ya sika, okozwa yango?"
+    goal: Whether they would take a new vaccine, and their main reason.
     themes:
       willing: Would take a new vaccine
       unwilling: Would not take a new vaccine

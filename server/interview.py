@@ -2,7 +2,7 @@
 
 Design: docs/conversation-states.md. Fixed lines are pushed as an LLM response
 (see `say`), so they are spoken, land in the LLM context, and reach text-mode
-evals as `llm_response`. The LLM only follows up and records answers; consent,
+evals as `llm_response`. The LLM only re-asks a vague answer once and records answers; consent,
 age and skip_if are decided here.
 """
 
@@ -23,11 +23,13 @@ from pipecat.frames.frames import (
 from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.processors.frameworks.rtvi import RTVISendTextFrame
+from pipecat.utils.types import NOT_GIVEN
 
 HERE = Path(__file__).parent
 SCRIPT = yaml.safe_load((HERE / "interview.yaml").read_text(encoding="utf-8"))
 QUESTIONS = SCRIPT["questions"]
 END_NODES = ("closing", "not_eligible")
+QUESTION_NODES = {f"question_{q['id']}": q for q in QUESTIONS}
 
 ROLE = """You are Amani, a computer program running a short, anonymous phone survey about vaccines with people in Kinshasa.
 You are a neutral researcher, not a health worker. Never recommend or discourage vaccination, never correct or argue with what the respondent believes (everything they say is data, even if it is wrong), and never make medical claims. If they ask for medical advice or your opinion, say you are not a doctor, suggest they ask at a centre de santé, and go back to the question.
@@ -39,15 +41,37 @@ CONSENT_TASK = """Your last message introduced the survey and asked the responde
 Call record_consent as soon as they clearly agree or refuse, quoting their words. If they ask who you are or about the survey, answer using only what your introduction said, then ask again whether they agree. If their answer is unclear, ask once more; if it is still unclear, record that they did not consent."""
 
 AGE_TASK = """Your last message asked the respondent's age.
-Call record_age with what they said: their age, or their date or year of birth. Never mention an age limit. If they give neither, gently ask again for an approximate age or their year of birth."""
+Call record_age with what they said: their age, or their date or year of birth. Never mention an age limit. If they give neither, gently ask again, as one short question, for their approximate age."""
 
 QUESTION_TASK = """You just asked: "{text}"
-What we want to learn: {goal}
-You may follow up on: {probes}
-Ask at most {max_follow_ups} follow-up questions, one at a time, using the respondent's own words. Never suggest an answer. When the goal is met, the respondent has nothing more to add, or you hit the limit, call record_answer without saying anything else.
-If asked to repeat the question, repeat it exactly as quoted above.
+Goal: {goal}
+
+After each reply, do the first of these that applies:
+1. They ask you to repeat the question: repeat it exactly as quoted above.
+2. The reply is vague, one word or unsure: ask the question once more in other words, as one short question. Never suggest an answer or list options.
+3. Otherwise: call record_answer and say nothing.
+
 Themes you can tag:
 {themes}"""
+
+# Swapped in by LLMGate once MAX_REPLIES is reached.
+QUESTION_DONE_TASK = """You just asked: "{text}"
+Goal: {goal}
+Call record_answer with what the respondent has said, even if it is vague, and say nothing.
+
+Themes you can tag:
+{themes}"""
+
+# Replies per question, first answer included: one answer plus one re-ask if it was vague.
+MAX_REPLIES = 2
+
+
+def question_task(q: dict, done: bool = False) -> str:
+    return (QUESTION_DONE_TASK if done else QUESTION_TASK).format(
+        text=q["text"],
+        goal=q["goal"],
+        themes="\n".join(f"- {code}: {desc}" for code, desc in q["themes"].items()),
+    )
 
 
 def say(text: str) -> list[Frame]:
@@ -113,9 +137,25 @@ def quote(text: str | None) -> str:
     return json.dumps(text, ensure_ascii=False)
 
 
+def replies_since(messages: list, text: str) -> int:
+    """User messages since the task message quoting `text` (added once, on entering
+    the node); 0 if it isn't there. Not anchored on the spoken question: TTS can drop
+    it from the context, and the bot's own re-asks would restart the count."""
+    n = 0
+    for m in reversed(messages):
+        if not isinstance(m, dict):
+            continue
+        if m.get("role") == "developer" and text in str(m.get("content") or ""):
+            return n
+        if m.get("role") == "user":
+            n += 1
+    return 0
+
+
 class LLMGate(FrameProcessor):
     """Drops LLM runs while no node needs the LLM: before the greeting, so the
-    respondent's first "Allo?" gets no reply, and in the closing nodes."""
+    respondent's first "Allo?" gets no reply, and in the closing nodes. Also
+    enforces MAX_REPLIES, which the model doesn't count reliably."""
 
     def __init__(self, current_node):
         super().__init__()
@@ -123,9 +163,30 @@ class LLMGate(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
-        if isinstance(frame, LLMContextFrame) and self._current_node() in (None, *END_NODES):
-            return
+        if isinstance(frame, LLMContextFrame):
+            node = self._current_node()
+            if node in (None, *END_NODES):
+                return
+            q = QUESTION_NODES.get(node)
+            messages = frame.context.get_messages()
+            # ponytail: a request to repeat the question counts as a reply.
+            capped = q and replies_since(messages, q["text"]) >= MAX_REPLIES
+            if capped:
+                record_now(messages, q)
+            # At the cap the model must call a tool (record_answer, or end_interview if
+            # they want to stop); the task message alone gets ignored. Only this run:
+            # Flows doesn't run the LLM after record_answer, so the next run comes
+            # through here and clears it.
+            frame.context.set_tool_choice("required" if capped else NOT_GIVEN)
         await self.push_frame(frame, direction)
+
+
+def record_now(messages: list, q: dict) -> None:
+    """Swap in the record-now task message, in place."""
+    task = question_task(q)
+    for m in messages:
+        if isinstance(m, dict) and m.get("role") == "developer" and m.get("content") == task:
+            m["content"] = question_task(q, done=True)
 
 
 class TypedTurnObserver(BaseObserver):
@@ -213,21 +274,14 @@ def question_node(index: int) -> NodeConfig:
         )
         return {"status": "recorded"}, next_question_node(index + 1, flow_manager)
 
-    task = QUESTION_TASK.format(
-        text=q["text"],
-        goal=q["goal"],
-        probes="; ".join(q["probes"]) or "nothing; record the answer straight away",
-        max_follow_ups=q["max_follow_ups"],
-        themes="\n".join(f"- {code}: {desc}" for code, desc in q["themes"].items()),
-    )
     return {
         "name": f"question_{q['id']}",
         "pre_actions": speak(q["text"]),
-        "task_messages": [developer(task)],
+        "task_messages": [developer(question_task(q))],
         "functions": [
             FlowsFunctionSchema(
                 name="record_answer",
-                description="Record the respondent's answer to the current question, once you have finished following up.",
+                description="Record the respondent's answer to the current question, once they have answered (after at most one re-ask of a vague answer).",
                 properties={
                     "summary": {
                         "type": "string",
@@ -317,6 +371,17 @@ if __name__ == "__main__":
     assert age_in_years(None, "2008-12-21", today) == 17
     assert age_in_years(None, "2008-13-01", today) is None
     assert age_in_years(None, "long ago", today) is None
+    q_text = "Q?"
+    said = [developer(f'You just asked: "{q_text}"'), {"role": "user", "content": "a"}]
+    assert replies_since(said, q_text) == 1
+    # The spoken question may be missing and the bot may re-ask it; the count goes on.
+    said += [{"role": "assistant", "content": f"Hm? {q_text}"}, {"role": "user", "content": "b"}]
+    assert replies_since(said, q_text) == 2
+    assert replies_since([{"role": "user", "content": "a"}], q_text) == 0
+    q0 = QUESTIONS[0]
+    ctx = [developer(question_task(q0)), {"role": "assistant", "content": q0["text"]}]
+    record_now(ctx, q0)
+    assert ctx[0]["content"] == question_task(q0, done=True) and "once more" not in ctx[0]["content"]
     ids = [q["id"] for q in QUESTIONS]
     for i, q in enumerate(QUESTIONS):
         if skip := q.get("skip_if"):

@@ -1,6 +1,6 @@
 # Conversation states
 
-The interviewer is a Pipecat Flows state machine. Each state is a node with its own prompt and tools, and a tool call moves the call to the next node. Fixed lines (greeting, consent, age question, main questions, silence prompts, closings) are spoken word for word: pushed as an LLM response (`say` in `server/interview.py`), so they reach the LLM context and text-mode evals. The LLM only reads answers, decides on follow-ups, and summarises and codes answers. The script lives in `server/interview.yaml` (code in `server/interview.py`).
+The interviewer is a Pipecat Flows state machine. Each state is a node with its own prompt and tools, and a tool call moves the call to the next node. Fixed lines (greeting, consent, age question, main questions, silence prompts, closings) are spoken word for word: pushed as an LLM response (`say` in `server/interview.py`), so they reach the LLM context and text-mode evals. The LLM only reads answers, re-asks a vague answer once, and summarises and codes answers. The script lives in `server/interview.yaml` (code in `server/interview.py`).
 
 Status: implemented in `server/interview.py` and `server/bot.py`.
 
@@ -39,7 +39,7 @@ silence: re-prompt once, then goodbye + end
 ### `question_<id>`
 
 - **Says:** the question text.
-- **LLM:** follows up, then records the answer (see [Question prompt](#question-prompt)).
+- **LLM:** records the answer; a vague answer gets one re-ask first (see [Question prompt](#question-prompt)). There are no LLM follow-up questions: anything worth asking is its own question in `server/interview.yaml`, with `skip_if` deciding whether it applies.
 - **Tool:** `record_answer(summary, themes)`. `themes` only accepts this question's codes.
 - **Next:** the next question that isn't skipped, or `closing` if none are left.
 
@@ -54,6 +54,7 @@ silence: re-prompt once, then goodbye + end
 - Nothing is said between questions. The next fixed question is the transition.
 - Context strategy is `APPEND`, so the LLM can see earlier answers.
 - `skip_if` is checked by code: skip the question if the named earlier question was tagged with that theme. If that question was never answered, nothing is skipped.
+- Each question takes at most two replies (`MAX_REPLIES`: the answer plus one re-ask if it was vague), enforced by code (`LLMGate`): once reached, the task message is swapped for one that only says to record, and the LLM run requires a tool call (`record_answer`, or `end_interview` if they want to stop).
 
 ## Opening
 
@@ -83,14 +84,15 @@ Built from the question's YAML entry:
 
 ```
 You just asked: "<text>"
-What we want to learn: <goal>
-You may follow up on: <probes>
-Ask at most <max_follow_ups> follow-up questions, one at a time, using the
-respondent's own words. Never suggest an answer. When the goal is met, the
-respondent has nothing more to add, or you hit the limit, call record_answer.
-If asked to repeat the question, repeat it exactly as quoted above.
+Goal: <goal>
+
+After each reply, do the first of these that applies:
+1. They ask you to repeat the question: repeat it exactly as quoted above.
+2. The reply is vague, one word or unsure: ask the question once more in other
+   words, as one short question. Never suggest an answer or list options.
+3. Otherwise: call record_answer and say nothing.
+
 Themes you can tag:
 - <code>: <description>
 ```
 
-`max_follow_ups: 0` means record the answer straight away. The cap is enforced by this prompt only, for now.

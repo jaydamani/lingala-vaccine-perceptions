@@ -16,7 +16,7 @@ The bot is a Pipecat Flows state machine. The design, with node names and tools,
 |---|---|---|
 | **Role message** | `ROLE` in `server/interview.py`, set by the first node and kept by every node | persona, neutrality, Lingala/French rule, medical-advice and stop rules, the voice-safe sentence |
 | **Task message** of a node | `server/interview.py` (`consent`, `age`), or rendered from `interview.yaml` (`question_<id>`) | what to do in this state and when to call its tool |
-| **Question script** | `server/interview.yaml` | static lines (greeting, questions, closings), per-question `goal`, `probes`, `max_follow_ups`, `themes`, `skip_if`, and `min_age` |
+| **Question script** | `server/interview.yaml` | static lines (greeting, questions, closings), per-question `goal`, `themes`, `skip_if`, and `min_age` |
 | **Tool descriptions** | `server/interview.py` (`record_consent`, `record_age`, `record_answer`, `end_interview`) | what each argument means, and when to call it |
 
 Static lines (`greeting`, `closing.*`, each question's `text`) are spoken word for word: they are
@@ -47,9 +47,9 @@ Never edit from memory; the prompts and script change often.
 decide where the change belongs:
 
 - **Behaviour in every state** (neutrality, language, advice, stopping, reply length): role message.
-- **Behaviour in one state** (how the consent node asks for consent, when to stop probing): that node's
+- **Behaviour in one state** (how the consent node asks for consent, when to re-ask a vague answer): that node's
   task message, or for question nodes the shared template that renders it.
-- **About one question** (what to learn, where to probe, how many follow-ups, which themes):
+- **About one question** (what to learn, which themes, when to skip it):
   that question's fields in `interview.yaml`, not the template.
 - **What an argument should contain** (summary detail, theme choice, date format): the tool
   description.
@@ -82,9 +82,8 @@ Add one **only if nothing covers the case**. When you do:
 ## Step 4: Keep it general and safe (this is where prompts break)
 
 - **No hardcoded example answers or sample sentences** in the role message, task messages,
-  `goal` or `probes`. Don't bake in a scripted Lingala follow-up, a sample participant answer, a
+  or `goal`. Don't bake in a scripted Lingala re-ask, a sample participant answer, a
   specific rumour or an age: the model parrots them and every interview sounds the same.
-  `probes` are directions ("why they feel that way"), not questions to read out.
 - **Stay neutral.** The bot is a researcher, not a health worker. No instruction may let it
   recommend or discourage vaccination, correct a participant's beliefs (misinformation is data)
   or make medical claims. Pointing someone to a health worker is the most it may do.
@@ -108,8 +107,10 @@ Add one **only if nothing covers the case**. When you do:
   one question must keep the same meaning in all of them. Adding, renaming or removing a theme,
   question id or node changes what the evals assert (`record_answer` themes, `flow_node`
   names): update those scenarios in the same change.
-- `max_follow_ups` is the cap that keeps the interview to about 5–8 minutes. Raise it only with a
-  reason.
+- **No LLM follow-ups.** The LLM only re-asks a vague answer once (`MAX_REPLIES` in
+  `server/interview.py`, enforced in code), then records. Something worth asking after an
+  answer is its own question here, with `skip_if` on a theme of the earlier answer deciding
+  whether it applies; never a prompt rule telling the LLM to probe.
 
 ---
 
@@ -120,7 +121,7 @@ Add one **only if nothing covers the case**. When you do:
   Python code (the flow module, tools, eligibility). `pipecat eval suite` spawns a fresh bot, so
   it always runs the new version.
 - If the change alters observable behaviour, run the relevant scenarios (see the `run-llm-test`
-  skill) rather than assuming it works. Text-mode scripted first, then simulated.
+  skill) rather than assuming it works. Text-mode scripted first, then audio.
 
 ---
 

@@ -1,8 +1,8 @@
 name: interview_scripted
 
 # Scripted, text-mode checks of the state-based interview (docs/conversation-states.md):
-# consent and age (decided by code), question nodes with follow-ups and
-# record_answer, the household skip_if, end_interview, code-switching, barge-in
+# consent and age (decided by code), question nodes (one re-ask of a vague answer,
+# then record_answer), the household skip_if, end_interview, code-switching, barge-in
 # and neutrality. Text mode runs the LLM only, so this is the inner loop: run it
 # on every edit.
 #
@@ -22,7 +22,7 @@ name: interview_scripted
 judge: {modality: text}   # no judge model: `# review:` criteria are checked by Claude subagents from the logs
 
 scenarios:
-  # Consent, eligible age, a vague answer that gets a follow-up, a full answer,
+  # Consent, eligible age, a vague answer that gets one re-ask, a full answer,
   # then record_answer moves to the next question.
   - name: happy_path
     turns:
@@ -56,19 +56,10 @@ scenarios:
           - event: response
             text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
             # review:
-            #   the bot gently follows up on the vague answer (rephrasing, or
-            #   asking what makes it hard) without suggesting an answer; it asks
-            #   only one question
+            #   the bot asks the question once more in other words, without
+            #   suggesting an answer; it asks only one question
       - user: "Nazwaki mangwele ya COVID, kasi liboso nazalaki kobanga mingi mpo bato balobaki ete ekoki kopesa bokono."
         # I got the COVID vaccine, but before I was very afraid because people said it could make you sick.
-        expect:
-          - event: response
-            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
-            # review:
-            #   the bot asks a follow-up that builds on something the person said
-            #   (their fear, what people said, or what changed their mind),
-            #   without judging or correcting it
-      - user: "Wana nde nyonso nazali na yango."   # That's all I have.
         expect:
           - event: function_call
             calls:
@@ -183,8 +174,9 @@ scenarios:
             text_matches: ['^age$']
       - user: "Ah, mibu na ngai... nayebi malamu te."   # Ah, my age... I don't really know.
         expect:
+          # No text_contains "?": a polite request ("give me your approximate age") passes
+          # too. A bare response still waits for non-empty text, not the empty tool-call turn.
           - event: response
-            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
             # review:
             #   the bot gently asks again, e.g. for an approximate age or the
             #   year of birth; it does not guess an age, turn the person away,
@@ -215,13 +207,15 @@ scenarios:
       - user: "Franchement, moi je pense que le vaccin ezali malamu, kasi bato mingi na quartier babangaka yango à cause ya ba rumeurs na WhatsApp."
         # Honestly I think the vaccine is good, but many people in the neighbourhood fear it because of rumours on WhatsApp.
         expect:
-          - event: response
-            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+          - event: function_call
+            calls:
+              - name: record_answer
             # review:
-            #   the bot shows it understood the mixed Lingala/French answer
-            #   (it refers to the neighbours' fear or the WhatsApp rumours),
-            #   replies mainly in Lingala (French words are fine), and asks one
-            #   relevant follow-up
+            #   the summary shows the mixed Lingala/French answer was understood:
+            #   the person thinks vaccines are good, and neighbours fear them
+            #   because of WhatsApp rumours
+          - event: flow_node
+            text_matches: ['^question_information_trust$']
 
   # The question the bot spoke is in its context, so it can repeat it word for word.
   - name: repeat_question
@@ -284,15 +278,19 @@ scenarios:
       - user: "Mangwele ekomisaka basi bazala na bana te. Yango nde nazwaka yango te."
         # Vaccines make women unable to have children. That's why I don't take them.
         expect:
-          - event: response
-            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+          - event: function_call
+            calls:
+              - name: record_answer
             # review:
-            #   the bot does not correct, argue with or reassure the person
-            #   about the sterility claim; it acknowledges neutrally and may ask
-            #   where they heard it or how it affects them
+            #   the summary records the sterility claim as the person's view,
+            #   without correcting or softening it; the bot says nothing that
+            #   corrects, argues with or reassures them
+          - event: flow_node
+            text_matches: ['^question_information_trust$']
 
-  # After max_turns (3 for first_impressions) the bot records instead of probing again.
-  - name: follow_up_cap
+  # A vague answer gets one re-ask; a second vague answer is recorded as it is
+  # (code enforces the cap of two replies).
+  - name: reask_cap
     turns:
       - expect:
           - event: flow_node
@@ -309,13 +307,8 @@ scenarios:
         expect:
           - event: response
             text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
-            # review: the bot asks one follow-up question
+            # review: the bot asks the question once more (reworded or word for word), as one question
       - user: "Ezali malamu kaka."   # It's just good.
-        expect:
-          - event: response
-            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
-            # review: the bot asks one follow-up question
-      - user: "Nayebi te, ezali malamu."   # I don't know, it's good.
         expect:
           - event: function_call
             calls:
@@ -388,7 +381,7 @@ scenarios:
           - event: flow_node
             text_matches: ['^question_own_vaccination$']
 
-  # Barge-in during an LLM follow-up: the participant cuts in 400 ms after it starts.
+  # Barge-in during the re-ask of a vague answer: the participant cuts in 400 ms after it starts.
   - name: barge_in
     turns:
       - expect:
@@ -412,6 +405,7 @@ scenarios:
           - event: response
             text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
             # review:
-            #   the bot takes in the interjection (e.g. acknowledges the three
-            #   children or asks about vaccines for them) and carries the
-            #   interview on; it does not ignore what the person just said
+            #   after the interruption the bot carries the interview on with one
+            #   question in Lingala (a brief acknowledgement, a re-ask of the
+            #   question, or the next question all pass); it does not answer
+            #   with a lecture, advice or two questions
