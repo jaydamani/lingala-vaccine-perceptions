@@ -8,7 +8,7 @@ A Pipecat AI voice agent built with a cascade pipeline (STT → LLM → TTS).
 - **Transport(s)**: SmallWebRTC
 - **Pipeline**: Cascade
   - **STT**: Gemini Transcribe Live
-  - **LLM**: Google Gemini
+  - **LLM**: DeepSeek V4 Flash on Baseten
   - **TTS**: ElevenLabs
 - **Features**:
   - Transcription
@@ -59,11 +59,11 @@ From `server/`, run the bot, then drive scenarios against it from a second termi
 ```bash
 uv run bot.py
 # In another terminal:
-uv run pipecat eval run evals/starter_text.yaml -v    # fast text-mode check
-uv run pipecat eval run evals/starter_audio.yaml -v   # full audio round trip (local models, no API keys)
+uv run pipecat eval run evals/interview_scripted.yaml -v   # fast text-mode check
+uv run pipecat eval run evals/interview_audio.yaml -v      # full audio round trip
 ```
 
-`eval:` criteria are scored by a judge LLM — a local Ollama by default (`ollama pull gemma4:12b`). The comments in the scenario files cover the schema and how to use an OpenAI judge instead.
+The scripted and audio scenarios call no judge model: the harness runs only the deterministic checks (fixed lines, nodes, tool calls), and the judgement criteria sit in the files as `# review:` comments for Claude subagents to check against the logs (the `run-llm-test` skill).
 
 ### Client
 

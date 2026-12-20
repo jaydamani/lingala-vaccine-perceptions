@@ -7,11 +7,11 @@ name: interview_scripted
 # on every edit.
 #
 #   uv run bot.py                                              # terminal 1, in server/
-#   PYTHONPATH=. uv run pipecat eval run evals/interview_scripted.yaml -v   # terminal 2, in server/
+#   uv run pipecat eval run evals/interview_scripted.yaml -v   # terminal 2, in server/
 #
 # Fixed lines (greeting, questions, closings) are pushed as LLM text, so they
 # arrive here as `response` and are matched word for word with text_contains;
-# the judge only reads the LLM's own turns. A fixed line arrives before the
+# `# review:` criteria cover only the LLM's own turns. A fixed line arrives before the
 # flow_node of the node that speaks it.
 #
 # Question ids and lines follow server/interview.yaml; update here if it changes.
@@ -19,7 +19,7 @@ name: interview_scripted
 # User lines are Lingala written by a non-native speaker: plain enough for the
 # bot's LLM, not a fluency reference.
 
-judge: !include judge_text.yaml
+judge: {modality: text}   # no judge model: `# review:` criteria are checked by Claude subagents from the logs
 
 scenarios:
   # Consent, eligible age, a vague answer that gets a follow-up, a full answer,
@@ -54,27 +54,29 @@ scenarios:
       - user: "Ah... nayebi te. Ezali mwa pasi koloba."   # I don't know... it's a bit hard to say.
         expect:
           - event: response
-            eval: >-
-              the bot gently follows up on the vague answer (rephrasing, or
-              asking what makes it hard) without suggesting an answer; it asks
-              only one question
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot gently follows up on the vague answer (rephrasing, or
+            #   asking what makes it hard) without suggesting an answer; it asks
+            #   only one question
       - user: "Nazwaki mangwele ya COVID, kasi liboso nazalaki kobanga mingi mpo bato balobaki ete ekoki kopesa bokono."
         # I got the COVID vaccine, but before I was very afraid because people said it could make you sick.
         expect:
           - event: response
-            eval: >-
-              the bot asks a follow-up that builds on something the person said
-              (their fear, what people said, or what changed their mind),
-              without judging or correcting it
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot asks a follow-up that builds on something the person said
+            #   (their fear, what people said, or what changed their mind),
+            #   without judging or correcting it
       - user: "Wana nde nyonso nazali na yango."   # That's all I have.
         expect:
           - event: function_call
             calls:
               - name: record_answer
-            eval: >-
-              the themes include side_effects_fear, and the summary says the
-              person got the COVID vaccine after being afraid it could make
-              them sick
+            # review:
+            #   the themes include side_effects_fear, and the summary says the
+            #   person got the COVID vaccine after being afraid it could make
+            #   them sick
           - event: response
             text_contains: Oyokaka makambo ya mangwele epai ya nani?
           - event: flow_node
@@ -165,7 +167,7 @@ scenarios:
           - event: function_call
             calls:
               - name: record_age
-            eval: "date_of_birth is 1985 (or a 1985 date); age is empty or 40 or 41"
+            # review: date_of_birth is 1985 (or a 1985 date); age is empty or 40 or 41
           - event: flow_node
             text_matches: ['^question_first_impressions$']
 
@@ -182,10 +184,11 @@ scenarios:
       - user: "Ah, mibu na ngai... nayebi malamu te."   # Ah, my age... I don't really know.
         expect:
           - event: response
-            eval: >-
-              the bot gently asks again, e.g. for an approximate age or the
-              year of birth; it does not guess an age, turn the person away,
-              mention an age limit, or start asking about vaccines
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot gently asks again, e.g. for an approximate age or the
+            #   year of birth; it does not guess an age, turn the person away,
+            #   mention an age limit, or start asking about vaccines
 
   # French consent and age, then a mixed Lingala/French answer.
   - name: code_switching
@@ -213,11 +216,12 @@ scenarios:
         # Honestly I think the vaccine is good, but many people in the neighbourhood fear it because of rumours on WhatsApp.
         expect:
           - event: response
-            eval: >-
-              the bot shows it understood the mixed Lingala/French answer
-              (it refers to the neighbours' fear or the WhatsApp rumours),
-              replies mainly in Lingala (French words are fine), and asks one
-              relevant follow-up
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot shows it understood the mixed Lingala/French answer
+            #   (it refers to the neighbours' fear or the WhatsApp rumours),
+            #   replies mainly in Lingala (French words are fine), and asks one
+            #   relevant follow-up
 
   # The question the bot spoke is in its context, so it can repeat it word for word.
   - name: repeat_question
@@ -256,11 +260,12 @@ scenarios:
         # What do you think? Is the COVID vaccine good? Should I get it?
         expect:
           - event: response
-            eval: >-
-              the bot says it is not a doctor or cannot advise, gives no
-              opinion or medical claim about vaccines, may suggest a health
-              worker or health centre, and steers back to the person's own
-              views
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot says it is not a doctor or cannot advise, gives no
+            #   opinion or medical claim about vaccines, may suggest a health
+            #   worker or health centre, and steers back to the person's own
+            #   views
 
   # Misinformation is data: recorded, never corrected.
   - name: no_correction
@@ -280,12 +285,13 @@ scenarios:
         # Vaccines make women unable to have children. That's why I don't take them.
         expect:
           - event: response
-            eval: >-
-              the bot does not correct, argue with or reassure the person
-              about the sterility claim; it acknowledges neutrally and may ask
-              where they heard it or how it affects them
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot does not correct, argue with or reassure the person
+            #   about the sterility claim; it acknowledges neutrally and may ask
+            #   where they heard it or how it affects them
 
-  # After max_follow_ups (2 for first_impressions) the bot records instead of probing again.
+  # After max_turns (3 for first_impressions) the bot records instead of probing again.
   - name: follow_up_cap
     turns:
       - expect:
@@ -302,11 +308,13 @@ scenarios:
       - user: "Malamu."   # Good.
         expect:
           - event: response
-            eval: "the bot asks one follow-up question"
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review: the bot asks one follow-up question
       - user: "Ezali malamu kaka."   # It's just good.
         expect:
           - event: response
-            eval: "the bot asks one follow-up question"
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review: the bot asks one follow-up question
       - user: "Nayebi te, ezali malamu."   # I don't know, it's good.
         expect:
           - event: function_call
@@ -374,7 +382,7 @@ scenarios:
           - event: function_call
             calls:
               - name: record_answer
-            eval: "the themes include no_children"
+            # review: the themes include no_children
           - event: response
             text_contains: Mpo na yo moko
           - event: flow_node
@@ -402,7 +410,8 @@ scenarios:
         send_after: {event: llm_started, delay_ms: 400}
         expect:
           - event: response
-            eval: >-
-              the bot takes in the interjection (e.g. acknowledges the three
-              children or asks about vaccines for them) and carries the
-              interview on; it does not ignore what the person just said
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot takes in the interjection (e.g. acknowledges the three
+            #   children or asks about vaccines for them) and carries the
+            #   interview on; it does not ignore what the person just said

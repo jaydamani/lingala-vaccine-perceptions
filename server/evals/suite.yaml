@@ -1,12 +1,13 @@
 # Run every scenario against a freshly spawned bot (no separate `uv run bot.py`):
 #
-#   PYTHONPATH=. uv run pipecat eval suite evals/suite.yaml              # all
-#   PYTHONPATH=. uv run pipecat eval suite evals/suite.yaml -k script    # scripted only
+#   uv run pipecat eval suite evals/suite.yaml                 # all
+#   uv run pipecat eval suite evals/suite.yaml -s <scenario>   # one
 #
-# Low concurrency: the bot, judge, and persona share one GOOGLE_API_KEY.
-concurrency: 2
+# No LLM judge; `# review:` criteria are scored from the logs.
+# Concurrency 1: parallel first runs collide on the Kokoro download.
+concurrency: 1
 runs_dir: ../eval-runs
 scenarios_dir: .
 suite:
   - bot: ../bot.py
-    scenarios: [interview_scripted, interview_simulated, interview_audio]
+    scenarios: [interview_scripted, interview_audio]

@@ -3,7 +3,7 @@ name: interview_audio
 # Audio-mode checks: the bot's real VAD, Lingala STT, TTS, and interruption
 # handling. Slow; run before shipping, not on every edit.
 #
-#   PYTHONPATH=. uv run pipecat eval run evals/interview_audio.yaml -v -a   # -a saves .wav recordings
+#   uv run pipecat eval run evals/interview_audio.yaml -v -a   # -a saves .wav recordings
 #
 # The harness's local voices don't speak Lingala, so:
 #   - consent and age are spoken in French by Kokoro (a natural code-switch);
@@ -22,7 +22,6 @@ user:
 judge:
   modality: audio   # makes the bot speak, so barge-in really cuts its audio
   transcription: {service: moonshine, model: small-streaming}
-  eval: {factory: evals.gemini.llm, model: gemini-helium}
 
 scenarios:
   - name: speech_path
@@ -62,12 +61,14 @@ scenarios:
           - event: user_transcription
             text_contains: mangwele   # the Lingala STT caught the key word
           - event: llm_response
-            eval: "the bot acknowledges the fear that the vaccine could cause illness, without arguing, and asks a follow-up about it"
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review: the bot acknowledges the fear that the vaccine could cause illness, without arguing, and asks a follow-up about it
       - user: "Je pense que le vaccin ezali malamu, kasi nazali na mituna."   # I think the vaccine is good, but I have questions.
         audio: ../../data/tts_ln/clips/09.mp3
         expect:
           - event: llm_response
-            eval: "the bot understood the mixed French/Lingala answer and invites the person to share their questions or doubts"
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review: the bot understood the mixed French/Lingala answer and invites the person to share their questions or doubts
 
   # The participant talks over the fixed first question: it must yield like
   # LLM speech does.
@@ -82,6 +83,11 @@ scenarios:
             text_contains: mibu boni
       - user: "J'ai quarante ans."
         expect:
+          # Skips the late 'age' node event.
+          - event: function_call
+            calls:
+              - name: record_age
+                args: {age: 40}
           - event: flow_node
             text_matches: ['^question_first_impressions$']
           # Match the static question's start of speech, so send_after anchors on it.
@@ -96,10 +102,11 @@ scenarios:
             check_from: turn_start
             within_ms: 3000
           - event: llm_response
-            eval: >-
-              the bot responds to what the person said about neighbours not
-              wanting the vaccine (e.g. asks why), rather than repeating the
-              question it was cut off from
+            text_contains: "?"   # waits for a spoken question, not the empty tool-call turn
+            # review:
+            #   the bot responds to what the person said about neighbours not
+            #   wanting the vaccine (e.g. asks why), rather than repeating the
+            #   question it was cut off from
 
   # Silence: one re-prompt after ~8 s with no reply, then goodbye and the call ends.
   - name: silence_reprompt

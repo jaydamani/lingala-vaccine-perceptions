@@ -1,4 +1,0 @@
-modality: text
-eval:
-  factory: evals.gemini.llm
-  model: gemini-helium
