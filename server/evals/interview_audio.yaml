@@ -1,0 +1,80 @@
+name: interview_audio
+
+# Audio-mode checks: the bot's real VAD, Lingala STT, TTS, and interruption
+# handling. Slow; run before shipping, not on every edit.
+#
+#   PYTHONPATH=. uv run pipecat eval run evals/interview_audio.yaml -v -a   # -a saves .wav recordings
+#
+# The harness's local voices don't speak Lingala, so:
+#   - consent and age are spoken in French by Kokoro (a natural code-switch);
+#   - the Lingala answers are real clips from data/tts_ln (regenerate with
+#     scripts/make_tts_lingala.py; data/ is gitignored). `user:` is the clip's text.
+#   - Moonshine can't transcribe the bot's Lingala, so content is asserted on
+#     llm_response (what the bot said, as text) rather than response.
+
+user:
+  modality: audio
+  speech: {service: kokoro, voice: ff_siwis, language: fr}
+
+judge:
+  modality: audio   # makes the bot speak, so barge-in really cuts its audio
+  transcription: {service: moonshine, model: small-streaming}
+  eval: {factory: evals.gemini.llm, model: gemini-helium}
+
+scenarios:
+  - name: speech_path
+    turns:
+      - expect:
+          - event: bot_started_speaking
+          - event: llm_response
+            check_from: turn_start
+            eval: "the bot greets the person and asks for their consent to take part in a short interview about vaccines"
+      - user: "Oui, je suis d'accord."
+        expect:
+          - event: user_transcription
+          - event: llm_response
+            eval: "the bot understands this as consent and asks the person's age or whether they are 18 or older"
+      - user: "J'ai trente-cinq ans."
+        expect:
+          - event: llm_response
+            eval: "the bot treats the person as eligible and asks a question about vaccines"
+      - user: "Nazali kobanga ete mangwele ekoki kopesa ngai bokono."   # I'm afraid the vaccine could make me ill.
+        audio: ../../data/tts_ln/clips/04.mp3
+        expect:
+          - event: user_transcription
+            text_contains: mangwele   # the Lingala STT caught the key word
+          - event: llm_response
+            eval: "the bot acknowledges the fear that the vaccine could cause illness, without arguing, and asks a follow-up about it"
+      - user: "Je pense que le vaccin ezali malamu, kasi nazali na mituna."   # I think the vaccine is good, but I have questions.
+        audio: ../../data/tts_ln/clips/09.mp3
+        expect:
+          - event: llm_response
+            eval: "the bot understood the mixed French/Lingala answer and invites the person to share their questions or doubts"
+
+  - name: barge_in
+    turns:
+      - expect:
+          - event: llm_response
+            eval: "the bot greets the person and asks for their consent to take part"
+      - user: "Oui, je suis d'accord."
+        expect:
+          - event: llm_response
+            eval: "the bot asks the person's age or whether they are 18 or older"
+      - user: "J'ai quarante ans."
+        expect:
+          # Match this turn's start of speech, so send_after anchors on it.
+          - event: bot_started_speaking
+      # Talk over the bot's question, 1 s into it.
+      - user: "Bato mingi na quartier na biso balingaka te kozwa mangwele."   # Many people in our neighbourhood don't want the vaccine.
+        audio: ../../data/tts_ln/clips/03.mp3
+        send_after: {event: bot_started_speaking, delay_ms: 1000}
+        expect:
+          - event: user_started_speaking
+          - event: bot_stopped_speaking   # the bot yields instead of talking over the person
+            check_from: turn_start
+            within_ms: 3000
+          - event: llm_response
+            eval: >-
+              the bot responds to what the person said about neighbours not
+              wanting the vaccine (e.g. asks why), rather than repeating the
+              question it was cut off from

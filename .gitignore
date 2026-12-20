@@ -232,3 +232,10 @@ client/*.tsbuildinfo
 
 # Local datasets and benchmark results
 data/
+
+# pipecat eval output
+eval-runs/
+recordings/
+*.eval.log
+*.debug.log
+*.conversation.json

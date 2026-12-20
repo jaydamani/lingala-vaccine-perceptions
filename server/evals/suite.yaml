@@ -1,0 +1,12 @@
+# Run every scenario against a freshly spawned bot (no separate `uv run bot.py`):
+#
+#   PYTHONPATH=. uv run pipecat eval suite evals/suite.yaml              # all
+#   PYTHONPATH=. uv run pipecat eval suite evals/suite.yaml -k script    # scripted only
+#
+# Low concurrency: the bot, judge, and persona share one GOOGLE_API_KEY.
+concurrency: 2
+runs_dir: ../eval-runs
+scenarios_dir: .
+suite:
+  - bot: ../bot.py
+    scenarios: [interview_scripted, interview_simulated, interview_audio]
