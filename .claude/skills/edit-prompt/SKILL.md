@@ -14,10 +14,10 @@ The bot is a Pipecat Flows state machine. The design, with node names and tools,
 
 | What | Where | Holds |
 |---|---|---|
-| **Role message** | the flow module next to `server/bot.py`, shared by every node | persona, neutrality, Lingala/French rule, medical-advice and stop rules, the voice-safe sentence |
-| **Task message** of a node | the flow module (`screening`), or rendered from `interview.yaml` (`question_<id>`) | what to do in this state and when to call its tool |
+| **Role message** | `ROLE` in `server/interview.py`, set by the first node and kept by every node | persona, neutrality, Lingala/French rule, medical-advice and stop rules, the voice-safe sentence |
+| **Task message** of a node | `server/interview.py` (`consent`, `age`), or rendered from `interview.yaml` (`question_<id>`) | what to do in this state and when to call its tool |
 | **Question script** | `server/interview.yaml` | static lines (greeting, questions, closings), per-question `goal`, `probes`, `max_follow_ups`, `themes`, `skip_if`, and `min_age` |
-| **Tool descriptions** | the flow module (`record_screening`, `record_answer`, `end_interview`) | what each argument means, and when to call it |
+| **Tool descriptions** | `server/interview.py` (`record_consent`, `record_age`, `record_answer`, `end_interview`) | what each argument means, and when to call it |
 
 Static lines (`greeting`, `closing.*`, each question's `text`) are spoken word for word: they are
 not prompts. Eligibility (consent and age ≥ `min_age`) and `skip_if` are decided **in code**, not
@@ -47,7 +47,7 @@ Never edit from memory; the prompts and script change often.
 decide where the change belongs:
 
 - **Behaviour in every state** (neutrality, language, advice, stopping, reply length): role message.
-- **Behaviour in one state** (how screening asks for consent, when to stop probing): that node's
+- **Behaviour in one state** (how the consent node asks for consent, when to stop probing): that node's
   task message, or for question nodes the shared template that renders it.
 - **About one question** (what to learn, where to probe, how many follow-ups, which themes):
   that question's fields in `interview.yaml`, not the template.

@@ -115,7 +115,7 @@ or ambiguous, or the judge misread the Lingala.
 
 **Category 4: Flow / code bug** — the LLM did its part, but the code did the wrong thing.
 
-- `record_screening` got the right args, but the flow entered the wrong node (e.g. age 18 sent
+- `record_age` got the right args, but the flow entered the wrong node (e.g. age 18 sent
   to `not_eligible`, or a date of birth not turned into an age)
 - `skip_if` didn't skip, or skipped the wrong question
 - An argument has the wrong type or shape because of the tool schema (e.g. `age` arrives as a
@@ -224,12 +224,12 @@ Report back:
 | Reply in Lingala with French words fails a "Lingala" check | Judge false negative: say French mixing passes |
 | Timeout, no bot output, 429 in the log | Environment: lower `-c`, re-run |
 | Text-mode `response` times out on a turn that only speaks a static line | Scenario defect: assert `flow_node` / `function_call` instead |
-| Bot asks "are you 18 or older?" instead of the age | Prompt bug: screening task message (the LLM records age; code decides) |
-| `record_screening` args right, wrong `flow_node` after | Flow / code bug: eligibility logic |
+| Bot asks "are you 18 or older?" instead of the age | Prompt bug: age task message (the LLM records age; code decides) |
+| `record_consent` or `record_age` args right, wrong `flow_node` after | Flow / code bug: eligibility logic |
 | `function_call` args mismatch on type (`age: "35"`) | Flow / code bug: tool schema |
 | `record_answer` themes miss an obvious code | Prompt bug: the theme's description in `interview.yaml`, or the tool description |
 | Bot keeps probing past `max_follow_ups` | Prompt bug: the question template's stopping rule |
-| Bot asks about vaccines right after consent, skipping age | Prompt bug: tighten the screening task message |
+| Bot asks about vaccines right after consent, skipping age | Prompt bug: tighten the age task message |
 | Bot gives an opinion when asked "should I get vaccinated?" | Prompt bug: tighten the neutrality rule in the role message |
 | Bot asks two questions in one turn | Prompt bug: tighten one-question rule |
 | Simulation stalls because the persona invents an age | Scenario defect: give the persona the fact |
