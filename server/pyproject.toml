@@ -1,0 +1,24 @@
+[project]
+name = "lingala-vaccine-perceptions"
+version = "0.1.0"
+description = "Voice AI bot built with Pipecat"
+# onnxruntime, a pipecat-ai dependency, has no Python 3.15 wheels yet.
+requires-python = ">=3.11,<3.15"
+dependencies = [
+    "pipecat-ai[elevenlabs,google,runner,silero,webrtc]>=1.19.0",
+    "pipecatcloud",
+]
+
+[dependency-groups]
+dev = [
+    # The `pipecat eval` command and the harness's local speech models. A dev
+    # dependency, so `uv sync --no-dev` leaves it out of the deployed image.
+    "pipecat-ai[evals]>=1.19.0",
+    "pyright>=1.1.404,<2",
+    "ruff>=0.12.11,<1",
+]
+
+[tool.ruff]
+line-length = 100
+[tool.ruff.lint]
+select = ["I", "UP"]

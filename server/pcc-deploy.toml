@@ -1,0 +1,10 @@
+agent_name = "lingala-vaccine-perceptions"
+secret_set = "lingala-vaccine-perceptions-secrets"
+agent_profile = "agent-1x"
+
+[scaling]
+	# Agents kept warm, so a session starts at once. Warm agents are billed while
+	# idle. With 0, the first session after a deploy or a quiet spell waits about
+	# 10 seconds for an agent to start. Change it here or with
+	# `pipecat cloud deploy --min-agents`.
+	min_agents = 0
