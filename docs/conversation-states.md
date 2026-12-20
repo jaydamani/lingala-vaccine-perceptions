@@ -1,8 +1,8 @@
 # Conversation states
 
-The interviewer is a Pipecat Flows state machine. Each state is a node with its own prompt and tools, and a tool call moves the call to the next node. Fixed lines (greeting, consent, age question, main questions, silence prompts, closings) are spoken word for word with `tts_say`. The LLM only reads answers, decides on follow-ups, and summarises and codes answers. The script lives in `server/interview.yaml` (sample in [dump.md](dump.md)).
+The interviewer is a Pipecat Flows state machine. Each state is a node with its own prompt and tools, and a tool call moves the call to the next node. Fixed lines (greeting, consent, age question, main questions, silence prompts, closings) are spoken word for word: pushed as an LLM response (`say` in `server/interview.py`), so they reach the LLM context and text-mode evals. The LLM only reads answers, decides on follow-ups, and summarises and codes answers. The script lives in `server/interview.yaml` (code in `server/interview.py`).
 
-Status: design only.
+Status: implemented in `server/interview.py` and `server/bot.py`.
 
 ## Flow
 

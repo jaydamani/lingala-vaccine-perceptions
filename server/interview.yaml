@@ -1,0 +1,122 @@
+min_age: 18
+
+# Hello! My name is Amani. I am a computer program doing a short survey about vaccines.
+greeting: "Mbote! Nkombo na ngai ezali Amani. Nazali programme ya ordinateur oyo ezali kosala ankete mokuse na ntina ya mangwele."
+
+# The survey takes about five minutes. Your name will not be recorded, and you can
+# stop at any time. Do you agree to take part?
+consent: "Ankete ekozwa pene na miniti mitano. Tokokoma nkombo na yo te, mpe okoki kotika ntango nyonso. Ondimi kosangana?"
+
+# How old are you?
+age_question: "Ozali na mibu boni?"
+
+silence:
+  # Are you still there?
+  reprompt: "Ozali kaka wana?"
+  # I didn't hear you well. Could you say that again?
+  not_heard: "Nayoki yo malamu te. Okoki koloba lisusu?"
+  # I can't hear you, so I'll end the call here. Thank you, take care!
+  goodbye: "Nazali koyoka yo te, yango wana nakokata telefone. Matondo, tikala malamu!"
+
+closing:
+  # Thank you very much for your time and your thoughts. Take care!
+  completed: "Matondo mingi mpo na ntango mpe makanisi na yo. Tikala malamu!"
+  # That's fine, thank you for your time. Take care!
+  stopped_early: "Ezali malamu, matondo mpo na ntango na yo. Tikala malamu!"
+  # That's fine, thank you. Take care!
+  declined: "Ezali malamu, matondo. Tikala malamu!"
+  # Thank you, but this survey is only for people aged 18 or older. Take care!
+  under_age: "Matondo, kasi ankete oyo ezali kaka mpo na bato ya mibu 18 to koleka. Tikala malamu!"
+
+questions:
+  - id: first_impressions
+    # When I say "vaccine", what is the first thing that comes to mind?
+    text: "Soki nalobi \"mangwele\", likanisi nini eyei yo liboso?"
+    goal: The respondent's spontaneous associations with vaccines and the reason behind them.
+    probes:
+      - why they feel that way
+      - whether it differs by vaccine (childhood, COVID, measles)
+    max_follow_ups: 2
+    themes:
+      side_effects_fear: Worry about side effects or harm from vaccines
+      protection: Sees vaccines as protecting against disease
+      pro_childhood_vaccines: Supports routine childhood vaccination
+      covid_scepticism: Doubts about COVID vaccines specifically
+      other: Anything not covered above; describe it in the summary
+
+  - id: information_trust
+    # Who do you usually hear about vaccines from?
+    text: "Oyokaka makambo ya mangwele epai ya nani?"
+    goal: Which sources they hear from and which they trust.
+    probes:
+      - who they trust most and why
+      - anyone they distrust
+    max_follow_ups: 2
+    themes:
+      social_media_source: Gets vaccine information from WhatsApp, Facebook or similar
+      trust_health_workers: Trusts nurses, doctors or health centres on vaccines
+      religious_influence: Church or faith shapes their view
+      community_word: Hears from family, neighbours or community leaders
+      other: Anything not covered above; describe it in the summary
+
+  # A short factual question, so the children questions below can be skipped reliably.
+  - id: household
+    # Do you have children, or do you look after children at home?
+    text: "Ozali na bana, to obokolaka bana na ndako na yo?"
+    goal: Whether they have or look after children. A yes or no is enough.
+    probes: []
+    max_follow_ups: 0
+    themes:
+      has_children: Has or looks after children
+      no_children: Has no children and looks after none
+
+  - id: children_decisions
+    # In your family, who makes the decision about children's vaccines?
+    text: "Na libota na yo, nani azwaka mokano ya mangwele ya bana?"
+    goal: Who decides on children's vaccines and how.
+    probes:
+      - what influences the decision
+    max_follow_ups: 1
+    themes:
+      mother_decides: The mother decides
+      father_decides: The father decides
+      joint_decision: Parents decide together
+      relative_decides: A grandparent or other relative decides
+      pro_childhood_vaccines: Supports routine childhood vaccination
+      other: Anything not covered above; describe it in the summary
+    skip_if:
+      question: household
+      theme: no_children
+
+  - id: child_vaccination_experience
+    # The last time a child in your family was due a vaccine, how did it go?
+    text: "Mbala ya suka oyo mwana na libota na yo asengelaki kozwa mangwele, ekendaki ndenge nini?"
+    goal: Their recent practical experience of getting a child vaccinated, including anything that got in the way.
+    probes:
+      - whether the child got the vaccine, and if not, why
+      - how they were treated at the health centre
+    max_follow_ups: 2
+    themes:
+      vaccinated_on_time: The child was vaccinated without problems
+      access_barriers: Distance, cost, wait times or stock-outs
+      side_effects_fear: Worry about side effects or harm from vaccines
+      poor_treatment: Felt badly treated by health workers
+      other: Anything not covered above; describe it in the summary
+    skip_if:
+      question: household
+      theme: no_children
+
+  - id: own_vaccination
+    # Thinking about yourself, would you take a new vaccine if it were offered to you? Why?
+    text: "Mpo na yo moko, soki bapesi yo mangwele ya sika, okozwa yango? Mpo na nini?"
+    goal: Their own willingness to be vaccinated and the main reason.
+    probes:
+      - what would make them more or less willing
+    max_follow_ups: 2
+    themes:
+      willing: Would take a new vaccine
+      unwilling: Would not take a new vaccine
+      unsure: Undecided, or it depends
+      side_effects_fear: Worry about side effects or harm from vaccines
+      needs_more_information: Wants more information before deciding
+      other: Anything not covered above; describe it in the summary

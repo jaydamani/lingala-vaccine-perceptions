@@ -239,3 +239,6 @@ recordings/
 *.eval.log
 *.debug.log
 *.conversation.json
+
+# Call records: respondents' words, never commit
+server/calls/

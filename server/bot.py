@@ -21,16 +21,20 @@ Run the bot using::
 """
 
 import os
+import uuid
 
 from dotenv import load_dotenv
 from loguru import logger
-from pipecat.frames.frames import LLMRunFrame
+from pipecat.flows import FlowManager
+from pipecat.frames.frames import EndFrame, LLMMessagesUpdateFrame, UserIdleTimeoutUpdateFrame
+from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     AssistantTurnStoppedMessage,
     LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
     UserTurnStoppedMessage,
 )
 from pipecat.runner.types import RunnerArguments
@@ -40,9 +44,15 @@ from pipecat.services.google.gemini_live.stt import GeminiSTTService
 from pipecat.services.google.llm import GoogleLLMService, GoogleThinkingConfig
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport
+from pipecat.turns.user_mute import FirstSpeechUserMuteStrategy
 from pipecat.workers.runner import WorkerRunner
 
+from interview import SCRIPT, CallRecord, LLMGate, TypedTurnObserver, consent_node, say
+
 load_dotenv(override=True)
+
+OPENING_WAIT_SECS = 2  # silence after connect before the greeting, if they don't say "Allo?"
+SILENCE_SECS = 8  # no reply for this long -> re-prompt, then goodbye
 
 
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
@@ -82,12 +92,23 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             model=os.getenv("GOOGLE_MODEL") or "gemini-helium",
             # ponytail: Pipecat's lowest-thinking defaults don't cover gemini-helium yet; set it explicitly.
             thinking=GoogleThinkingConfig(thinking_level="minimal"),
-            system_instruction="You are a helpful assistant in a voice conversation. Your responses will be spoken aloud, so avoid emojis, bullet points, or other formatting that can't be spoken. Respond to what the user said in a creative, helpful, and brief way.",
+            # The system instruction is the flow's role message (interview.py).
         ),
     )
 
     context = LLMContext()
-    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
+    context_aggregator = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(
+            # Mutes the respondent during the greeting and consent question only.
+            user_mute_strategies=[FirstSpeechUserMuteStrategy()],
+            user_idle_timeout=OPENING_WAIT_SECS,
+            user_idle_on_client_connected=True,
+            # Sound with no words gets silence.not_heard below, never an LLM reply.
+            empty_user_turn=None,
+        ),
+    )
+    user_aggregator, assistant_aggregator = context_aggregator
 
     # Pipeline - assembled from reusable components
     pipeline = Pipeline(
@@ -95,6 +116,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             transport.input(),
             stt,
             user_aggregator,
+            LLMGate(lambda: flow_manager.current_node),
             llm,
             tts,
             transport.output(),
@@ -102,22 +124,79 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         ]
     )
 
+    latency = UserBotLatencyObserver()
+    typed = TypedTurnObserver()
     worker = PipelineWorker(
         pipeline,
-        observers=[],
+        observers=[latency, typed],
     )
+
+    call = CallRecord(uuid.uuid4().hex[:8], type(transport).__name__)
+    flow_manager = FlowManager(
+        worker=worker, llm=llm, context_aggregator=context_aggregator, transport=transport
+    )
+    flow_manager.state["record"] = call
+    opened = False
+    silences = 0  # in a row
+    typing = False  # a text session (evals): typed turns never stop the idle timer
 
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
 
     await runner.add_workers(worker)
 
-    @worker.rtvi.event_handler("on_client_ready")
-    async def on_client_ready(rtvi):
-        # Kick off the conversation
-        context.add_message(
-            {"role": "developer", "content": "Start by concisely introducing yourself."}
+    async def open_interview():
+        """Greet once the respondent's first turn ends or the opening wait runs out."""
+        nonlocal opened
+        if opened:
+            return
+        opened = True
+        await worker.queue_frames(
+            [
+                # Drop the first turn ("Allo?") from the context; LLMGate kept it from the LLM.
+                LLMMessagesUpdateFrame(messages=[], run_llm=False),
+                UserIdleTimeoutUpdateFrame(timeout=SILENCE_SECS),
+            ]
         )
-        await worker.queue_frames([LLMRunFrame()])
+        await flow_manager.initialize(consent_node())
+
+    async def on_silence(line: str):
+        """line: reprompt (no reply) or not_heard (sound but no words); the 2nd in a row ends."""
+        nonlocal silences
+        silences += 1
+        if silences < 2:
+            call.append_line("silence", line)
+            await worker.queue_frames(say(SCRIPT["silence"][line]))
+        else:
+            call.append_line("silence", "goodbye")
+            call.outcome = "no_response"
+            await worker.queue_frames(say(SCRIPT["silence"]["goodbye"]) + [EndFrame()])
+
+    async def on_user_turn(content: str | None):
+        nonlocal silences
+        call.append_line("user", content or "")
+        if not opened:
+            await open_interview()
+        elif content:
+            silences = 0
+        elif flow_manager.current_node not in (None, "closing", "not_eligible"):
+            await on_silence("not_heard")
+
+    @user_aggregator.event_handler("on_user_turn_idle")
+    async def on_user_turn_idle(aggregator):
+        if not opened:
+            await open_interview()
+        elif not typing and flow_manager.current_node not in (None, "closing", "not_eligible"):
+            await on_silence("reprompt")
+
+    @typed.event_handler("on_typed_turn")
+    async def on_typed_turn(observer, text: str):
+        nonlocal typing
+        typing = True
+        await on_user_turn(text)
+
+    @latency.event_handler("on_latency_measured")
+    async def on_latency_measured(observer, latency_secs: float):
+        call.latencies.append(latency_secs)
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
@@ -133,14 +212,18 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         timestamp = f"[{message.timestamp}] " if message.timestamp else ""
         line = f"{timestamp}user: {message.content}"
         logger.info(f"Transcript: {line}")
+        await on_user_turn(message.content)
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message: AssistantTurnStoppedMessage):
         timestamp = f"[{message.timestamp}] " if message.timestamp else ""
         line = f"{timestamp}assistant: {message.content}"
         logger.info(f"Transcript: {line}")
+        if message.content:  # a turn that only called a tool has no text
+            call.append_line("assistant", message.content)
 
     await runner.run()
+    call.end()
 
 
 async def bot(runner_args: RunnerArguments):
