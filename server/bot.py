@@ -35,7 +35,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
 )
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
-from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
+from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
 from pipecat.services.google.gemini_live.stt import GeminiSTTService
 from pipecat.services.google.llm import GoogleLLMService, GoogleThinkingConfig
 from pipecat.transcriptions.language import Language
@@ -65,10 +65,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     )
 
     # Text-to-Speech service
-    tts = ElevenLabsTTSService(
+    tts = ElevenLabsDialogueTTSService(
         api_key=os.environ["ELEVENLABS_API_KEY"],
-        settings=ElevenLabsTTSService.Settings(
-            voice=os.getenv("ELEVENLABS_VOICE_ID") or "W7cPrdsmulsYkUzeQZYe",  # Mbayo, Central African French
+        settings=ElevenLabsDialogueTTSService.Settings(
+            # ponytail: Sarah, a stock voice (American accent). Mbayo (W7cPrdsmulsYkUzeQZYe,
+            # Central African French) is a library voice the ElevenLabs free plan blocks.
+            voice=os.getenv("ELEVENLABS_VOICE_ID") or "EXAVITQu4vr4xnSDxMaL",
             model="eleven_v4_turbo",
         ),
     )
