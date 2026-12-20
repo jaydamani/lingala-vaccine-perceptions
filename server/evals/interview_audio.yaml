@@ -10,7 +10,10 @@ name: interview_audio
 #   - the Lingala answers are real clips from data/tts_ln (regenerate with
 #     scripts/make_tts_lingala.py; data/ is gitignored). `user:` is the clip's text.
 #   - Moonshine can't transcribe the bot's Lingala, so content is asserted on
-#     llm_response (what the bot said, as text) rather than response.
+#     llm_response (what the LLM wrote) rather than response.
+#   - Fixed lines (greeting, questions, silence prompts) arrive as tts_response
+#     (the text sent to TTS), so their exact wording is matched. check_from:
+#     turn_start lets one arrive before or after its node's flow_node.
 
 user:
   modality: audio
@@ -25,19 +28,34 @@ scenarios:
   - name: speech_path
     turns:
       - expect:
-          - event: bot_started_speaking
-          - event: llm_response
+          - event: flow_node
+            text_matches: ['^consent$']
+          - event: tts_response   # fixed greeting + consent question
+            text_contains: Ondimi kosangana
             check_from: turn_start
-            eval: "the bot greets the person and asks for their consent to take part in a short interview about vaccines"
       - user: "Oui, je suis d'accord."
         expect:
           - event: user_transcription
-          - event: llm_response
-            eval: "the bot understands this as consent and asks the person's age or whether they are 18 or older"
+          - event: function_call
+            calls:
+              - name: record_consent
+                args: {consented: true}
+          - event: flow_node
+            text_matches: ['^age$']
+          - event: tts_response
+            text_contains: mibu boni
+            check_from: turn_start
       - user: "J'ai trente-cinq ans."
         expect:
-          - event: llm_response
-            eval: "the bot treats the person as eligible and asks a question about vaccines"
+          - event: function_call
+            calls:
+              - name: record_age
+                args: {age: 35}
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+          - event: tts_response   # fixed question, spoken word for word
+            text_contains: likanisi nini
+            check_from: turn_start
       - user: "Nazali kobanga ete mangwele ekoki kopesa ngai bokono."   # I'm afraid the vaccine could make me ill.
         audio: ../../data/tts_ln/clips/04.mp3
         expect:
@@ -51,20 +69,24 @@ scenarios:
           - event: llm_response
             eval: "the bot understood the mixed French/Lingala answer and invites the person to share their questions or doubts"
 
-  - name: barge_in
+  # The participant talks over the fixed first question: it must yield like
+  # LLM speech does.
+  - name: barge_in_static_question
     turns:
       - expect:
-          - event: llm_response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: tts_response
+            text_contains: Ondimi kosangana
       - user: "Oui, je suis d'accord."
         expect:
-          - event: llm_response
-            eval: "the bot asks the person's age or whether they are 18 or older"
+          - event: tts_response
+            text_contains: mibu boni
       - user: "J'ai quarante ans."
         expect:
-          # Match this turn's start of speech, so send_after anchors on it.
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+          # Match the static question's start of speech, so send_after anchors on it.
           - event: bot_started_speaking
-      # Talk over the bot's question, 1 s into it.
+      # Talk over the static question, 1 s into it.
       - user: "Bato mingi na quartier na biso balingaka te kozwa mangwele."   # Many people in our neighbourhood don't want the vaccine.
         audio: ../../data/tts_ln/clips/03.mp3
         send_after: {event: bot_started_speaking, delay_ms: 1000}
@@ -78,3 +100,23 @@ scenarios:
               the bot responds to what the person said about neighbours not
               wanting the vaccine (e.g. asks why), rather than repeating the
               question it was cut off from
+
+  # Silence: one re-prompt after ~8 s with no reply, then goodbye and the call ends.
+  - name: silence_reprompt
+    turns:
+      - expect:
+          - event: tts_response
+            text_contains: Ondimi kosangana
+      - user: "Oui, je suis d'accord."
+        expect:
+          - event: tts_response
+            text_contains: mibu boni
+      # Say nothing.
+      - expect:
+          - event: tts_response
+            text_contains: Ozali kaka wana?
+            within_ms: 20000
+      - expect:
+          - event: tts_response
+            text_contains: Nazali koyoka yo te
+            within_ms: 20000

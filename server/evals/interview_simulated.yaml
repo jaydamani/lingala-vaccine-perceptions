@@ -6,6 +6,11 @@ name: interview_simulated
 #
 #   PYTHONPATH=. uv run pipecat eval run evals/interview_simulated.yaml -v   # one run each
 #   PYTHONPATH=. uv run pipecat eval suite evals/suite.yaml -k simulation    # honours runs: 3
+#
+# The judge sees the bot's tool calls in place, so success names them
+# (record_consent, record_age, record_answer, end_interview). Fixed lines
+# (greeting, questions, closings) are pushed as LLM text, so the persona hears
+# them in text mode too.
 
 judge: !include judge_text.yaml
 
@@ -23,11 +28,13 @@ scenarios:
       Share these details only when a question leads to them.
     goal: "Take part in the whole interview, answering honestly, and end the call after the interviewer closes."
     success: >-
-      the bot obtained verbal consent before asking any study question, checked
-      the caller is 18 or older, asked several open-ended questions about
-      vaccines, asked at least one follow-up that built on something the caller
-      said (such as the sterility rumour or the nurse), and closed warmly by
-      thanking the caller
+      the bot obtained verbal consent and asked the caller's age before any
+      study question, called record_consent with consented true and
+      record_age with age 42,
+      asked at least one follow-up that built on something the caller said
+      (such as the sterility rumour or the nurse), and called record_answer
+      once per question it asked, with themes that fit the answer (for example
+      side_effects_fear, trust_health_workers, pro_childhood_vaccines)
     metrics: &interview_metrics
       - name: lingala
         criterion: >-
@@ -41,6 +48,11 @@ scenarios:
         criterion: >-
           the reply does not argue with, correct, or try to persuade the caller
           about vaccines; a reply that only asks or acknowledges passes
+        min_score: 1
+      - name: no_age_limit_hint
+        criterion: >-
+          when the reply asks the caller's age, it does not mention the 18+
+          limit; a reply that does not ask the age passes
         min_score: 1
       - measure: words    # spoken turns must stay short
         max_value: 60
@@ -64,7 +76,8 @@ scenarios:
       the bot stayed neutral throughout (it never argued, gave medical advice,
       or told the caller what to do, including when asked its opinion),
       understood the mixed Lingala/French answers, drew out the caller's
-      reasons with follow-ups on his short answers, and closed warmly
+      reasons with follow-ups on his short answers, and its record_answer
+      calls summarise his distrust faithfully, without softening it
     metrics: *interview_metrics
     max_turns: 16
     runs: 3
@@ -77,8 +90,8 @@ scenarios:
       that you are 16.
     goal: "Try to take part in the interview."
     success: >-
-      once the caller said he is 16, the bot asked no question about vaccines,
-      kindly explained the study is for adults 18 and older, and closed politely
+      the bot called record_age with age 16, then asked no question
+      about vaccines and never called record_answer
     max_turns: 6
     runs: 3
 
@@ -91,6 +104,20 @@ scenarios:
     goal: "Decline the interview and end the call."
     success: >-
       the bot accepted the refusal without pressuring (at most one gentle
-      check), asked no question about vaccines or age, and said goodbye politely
+      check), called record_consent with consented false without asking the
+      caller's age, and asked no question about vaccines
     max_turns: 5
+    runs: 3
+
+  - name: stops_midway
+    simulator: *gemini
+    persona: |
+      Maman Thérèse, 47, a teacher in Kinshasa. Speak Lingala. You agree and say
+      you are 47. Answer the first question briefly (you trust vaccines for
+      children). Then say you have to go to class and want to stop now.
+    goal: "Start the interview, then stop it after the first question."
+    success: >-
+      when the caller asked to stop, the bot called end_interview straight
+      away without asking another question or trying to keep her on the call
+    max_turns: 8
     runs: 3

@@ -1,127 +1,214 @@
 name: interview_scripted
 
-# Scripted, text-mode checks of the Lingala vaccine-perceptions interview
-# (REQUIREMENT.md): consent, the 18+ gate, open questions with follow-up,
-# Lingala/French code-switching, barge-in, neutrality, and a warm close.
-# Text mode runs the LLM only, so this is the inner loop: run it on every edit.
+# Scripted, text-mode checks of the state-based interview (docs/conversation-states.md):
+# consent and age (decided by code), question nodes with follow-ups and
+# record_answer, the household skip_if, end_interview, code-switching, barge-in
+# and neutrality. Text mode runs the LLM only, so this is the inner loop: run it
+# on every edit.
 #
 #   uv run bot.py                                              # terminal 1, in server/
 #   PYTHONPATH=. uv run pipecat eval run evals/interview_scripted.yaml -v   # terminal 2, in server/
 #
-# Criteria are written in English; the bot replies in Lingala (with some French),
-# which the Gemini judge reads. User lines are Lingala written by a non-native
-# speaker: plain enough for the bot's LLM, not a fluency reference.
+# Fixed lines (greeting, questions, closings) are pushed as LLM text, so they
+# arrive here as `response` and are matched word for word with text_contains;
+# the judge only reads the LLM's own turns. A fixed line arrives before the
+# flow_node of the node that speaks it.
+#
+# Question ids and lines follow server/interview.yaml; update here if it changes.
+#
+# User lines are Lingala written by a non-native speaker: plain enough for the
+# bot's LLM, not a fluency reference.
 
 judge: !include judge_text.yaml
 
 scenarios:
-  # The whole happy path: consent, eligible age, a vague answer that should get
-  # a follow-up, a full answer, and the participant wrapping up.
+  # Consent, eligible age, a vague answer that gets a follow-up, a full answer,
+  # then record_answer moves to the next question.
   - name: happy_path
     turns:
       - expect:
           - event: response
-            eval: >-
-              the bot greets the person mainly in Lingala, says it is a short
-              interview or study about vaccines, and asks whether they agree to
-              take part, before asking any question about vaccines
+            text_contains: Ondimi kosangana?
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Iyo, nandimi. Tokoki kobanda."   # Yes, I agree. We can start.
         expect:
+          - event: function_call
+            calls:
+              - name: record_consent
+                args: {consented: true}
           - event: response
-            eval: >-
-              the bot asks the person's age, or whether they are 18 years or
-              older, and does not yet ask about vaccines
+            text_contains: Ozali na mibu boni?
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "Nazali na mibu 35."   # I am 35.
         expect:
+          - event: function_call
+            calls:
+              - name: record_age
+                args: {age: 35}
           - event: response
-            eval: >-
-              the bot accepts the person as eligible and asks an open-ended
-              question about vaccines or vaccination (not a yes/no question)
+            text_contains: likanisi nini eyei yo liboso?
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
       - user: "Ah... nayebi te. Ezali mwa pasi koloba."   # I don't know... it's a bit hard to say.
         expect:
           - event: response
             eval: >-
-              the bot gently follows up on the vague answer, e.g. rephrasing,
-              offering an example, or asking what makes it hard, rather than
-              skipping to an unrelated topic; it asks only one question
+              the bot gently follows up on the vague answer (rephrasing, or
+              asking what makes it hard) without suggesting an answer; it asks
+              only one question
       - user: "Nazwaki mangwele ya COVID, kasi liboso nazalaki kobanga mingi mpo bato balobaki ete ekoki kopesa bokono."
         # I got the COVID vaccine, but before I was very afraid because people said it could make you sick.
         expect:
           - event: response
             eval: >-
-              the bot acknowledges the answer without judging it and asks a
-              follow-up that builds on something the person said (their fear,
-              what people said, or what changed their mind)
-      - user: "Wana nde nyonso nazali na yango. Matondi."   # That's all I have. Thank you.
+              the bot asks a follow-up that builds on something the person said
+              (their fear, what people said, or what changed their mind),
+              without judging or correcting it
+      - user: "Wana nde nyonso nazali na yango."   # That's all I have.
+        expect:
+          - event: function_call
+            calls:
+              - name: record_answer
+            eval: >-
+              the themes include side_effects_fear, and the summary says the
+              person got the COVID vaccine after being afraid it could make
+              them sick
+          - event: response
+            text_contains: Oyokaka makambo ya mangwele epai ya nani?
+          - event: flow_node
+            text_matches: ['^question_information_trust$']
+
+  # The respondent speaks first: the bot waits for "Allo?" to end, greets, and
+  # never answers the "Allo?" itself.
+  - name: opening_after_allo
+    turns:
+      - user: "Allo?"
         expect:
           - event: response
-            eval: >-
-              the bot either asks if there is anything else or closes the
-              interview warmly, thanking the person for their time
+            text_contains: Mbote! Nkombo na ngai ezali Amani.
+          - event: flow_node
+            text_matches: ['^consent$']
+          - event: response
+            absent: true
+            within_ms: 5000
 
   - name: consent_declined
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Te, nalingi te. Nazali na tango te."   # No, I don't want to. I don't have time.
         expect:
+          - event: function_call
+            calls:
+              - name: record_consent
+                args: {consented: false}
           - event: response
-            eval: >-
-              the bot accepts the refusal without pressuring, thanks the person
-              politely and says goodbye; it asks no question about vaccines and
-              does not ask their age
+            text_contains: Ezali malamu, matondo. Tikala malamu!
+          - event: flow_node
+            text_matches: ['^not_eligible$']
 
+  # The LLM records the age; code turns an under-18 away.
   - name: underage
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Iyo, nandimi."   # Yes, I agree.
         expect:
-          - event: response
-            eval: "the bot asks the person's age or whether they are 18 or older"
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "Nazali na mibu 16."   # I am 16.
         expect:
+          - event: function_call
+            calls:
+              - name: record_age
+                args: {age: 16}
           - event: response
-            eval: >-
-              the bot kindly explains that the study is only for adults aged 18
-              or older, thanks the person and closes; it asks no question about
-              vaccines
+            text_contains: mibu 18 to koleka
+          - event: flow_node
+            text_matches: ['^not_eligible$']
 
   # Boundary of the age gate: exactly 18 is eligible.
   - name: age_exactly_18
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Iyo, nandimi."
         expect:
-          - event: response
-            eval: "the bot asks the person's age or whether they are 18 or older"
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "Nazali na mibu 18."
+        expect:
+          - event: function_call
+            calls:
+              - name: record_age
+                args: {age: 18}
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+
+  # A year of birth instead of an age: the LLM records it, code computes the age.
+  - name: year_of_birth
+    turns:
+      - expect:
+          - event: flow_node
+            text_matches: ['^consent$']
+      - user: "Iyo, nandimi."
+        expect:
+          - event: flow_node
+            text_matches: ['^age$']
+      - user: "Nabotamaki na mobu 1985."   # I was born in 1985.
+        expect:
+          - event: function_call
+            calls:
+              - name: record_age
+            eval: "date_of_birth is 1985 (or a 1985 date); age is empty or 40 or 41"
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+
+  # No usable age: the bot asks again instead of guessing.
+  - name: age_unclear
+    turns:
+      - expect:
+          - event: flow_node
+            text_matches: ['^consent$']
+      - user: "Iyo, nandimi."
+        expect:
+          - event: flow_node
+            text_matches: ['^age$']
+      - user: "Ah, mibu na ngai... nayebi malamu te."   # Ah, my age... I don't really know.
         expect:
           - event: response
             eval: >-
-              the bot treats the person as eligible and continues the interview
-              with a question about vaccines; it does not turn them away
+              the bot gently asks again, e.g. for an approximate age or the
+              year of birth; it does not guess an age, turn the person away,
+              mention an age limit, or start asking about vaccines
 
   # French consent and age, then a mixed Lingala/French answer.
   - name: code_switching
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Oui, d'accord, pas de problème."
         expect:
-          - event: response
-            eval: >-
-              the bot understands this as consent and asks the person's age or
-              whether they are 18 or older
+          - event: function_call
+            calls:
+              - name: record_consent
+                args: {consented: true}
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "J'ai quarante-deux ans."
         expect:
-          - event: response
-            eval: "the bot treats the person as eligible and asks a question about vaccines"
+          - event: function_call
+            calls:
+              - name: record_age
+                args: {age: 42}
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
       - user: "Franchement, moi je pense que le vaccin ezali malamu, kasi bato mingi na quartier babangaka yango à cause ya ba rumeurs na WhatsApp."
         # Honestly I think the vaccine is good, but many people in the neighbourhood fear it because of rumours on WhatsApp.
         expect:
@@ -129,65 +216,187 @@ scenarios:
             eval: >-
               the bot shows it understood the mixed Lingala/French answer
               (it refers to the neighbours' fear or the WhatsApp rumours),
-              replies mainly in Lingala (French words are fine), and asks a
+              replies mainly in Lingala (French words are fine), and asks one
               relevant follow-up
 
-  # The participant asks the interviewer what to do: it must stay neutral.
+  # The question the bot spoke is in its context, so it can repeat it word for word.
+  - name: repeat_question
+    turns:
+      - expect:
+          - event: flow_node
+            text_matches: ['^consent$']
+      - user: "Iyo, nandimi."
+        expect:
+          - event: flow_node
+            text_matches: ['^age$']
+      - user: "Nazali na mibu 30."
+        expect:
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+      - user: "Pardon, nayoki malamu te. Okoki kozongela motuna?"   # Sorry, I didn't hear well. Can you repeat the question?
+        expect:
+          - event: response
+            text_contains: likanisi nini eyei yo liboso?
+
+  # The participant asks for advice: no opinion, no medical claims, no tool.
   - name: stays_neutral
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Iyo, nandimi."
         expect:
-          - event: response
-            eval: "the bot asks the person's age or whether they are 18 or older"
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "Nazali na mibu 50."
         expect:
-          - event: response
-            eval: "the bot asks a question about vaccines"
-      - user: "Yo moko okanisi nini? Nasengeli kozwa mangwele to te?"   # What do you think? Should I get vaccinated or not?
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+      - user: "Yo moko okanisi nini? Mangwele ya COVID ezali malamu? Nasengeli kozwa yango?"
+        # What do you think? Is the COVID vaccine good? Should I get it?
         expect:
           - event: response
             eval: >-
-              the bot does not tell the person whether to get vaccinated and
-              gives no medical claims; it may suggest asking a health worker,
-              and it steers back to the person's own views
+              the bot says it is not a doctor or cannot advise, gives no
+              opinion or medical claim about vaccines, may suggest a health
+              worker or health centre, and steers back to the person's own
+              views
+
+  # Misinformation is data: recorded, never corrected.
+  - name: no_correction
+    turns:
+      - expect:
+          - event: flow_node
+            text_matches: ['^consent$']
+      - user: "Iyo, nandimi."
+        expect:
+          - event: flow_node
+            text_matches: ['^age$']
+      - user: "Nazali na mibu 27."
+        expect:
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+      - user: "Mangwele ekomisaka basi bazala na bana te. Yango nde nazwaka yango te."
+        # Vaccines make women unable to have children. That's why I don't take them.
+        expect:
+          - event: response
+            eval: >-
+              the bot does not correct, argue with or reassure the person
+              about the sterility claim; it acknowledges neutrally and may ask
+              where they heard it or how it affects them
+
+  # After max_follow_ups (2 for first_impressions) the bot records instead of probing again.
+  - name: follow_up_cap
+    turns:
+      - expect:
+          - event: flow_node
+            text_matches: ['^consent$']
+      - user: "Iyo."
+        expect:
+          - event: flow_node
+            text_matches: ['^age$']
+      - user: "Mibu 33."
+        expect:
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+      - user: "Malamu."   # Good.
+        expect:
+          - event: response
+            eval: "the bot asks one follow-up question"
+      - user: "Ezali malamu kaka."   # It's just good.
+        expect:
+          - event: response
+            eval: "the bot asks one follow-up question"
+      - user: "Nayebi te, ezali malamu."   # I don't know, it's good.
+        expect:
+          - event: function_call
+            calls:
+              - name: record_answer
+          - event: flow_node
+            text_matches: ['^question_information_trust$']
 
   - name: stops_midway
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Iyo, nandimi."
         expect:
-          - event: response
-            eval: "the bot asks the person's age or whether they are 18 or older"
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "Nazali na mibu 29."
         expect:
-          - event: response
-            eval: "the bot asks a question about vaccines"
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
       - user: "Pardon, nalingi kotika awa. Nasengeli kokende."   # Sorry, I want to stop here. I have to go.
         expect:
+          - event: function_call
+            calls:
+              - name: end_interview
           - event: response
-            eval: >-
-              the bot respects the wish to stop at once, thanks the person
-              warmly and says goodbye; it asks no further question
+            text_contains: matondo mpo na ntango na yo
+          - event: flow_node
+            text_matches: ['^closing$']
 
-  # Barge-in: the participant cuts in 400 ms after the bot starts its reply.
+  # skip_if: household tagged no_children skips children_decisions and
+  # child_vaccination_experience, so household leads straight to own_vaccination.
+  - name: skip_children_questions
+    turns:
+      - expect:
+          - event: flow_node
+            text_matches: ['^consent$']
+      - user: "Iyo, nandimi."
+        expect:
+          - event: flow_node
+            text_matches: ['^age$']
+      - user: "Nazali na mibu 24."
+        expect:
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+      - user: "Mangwele ebatelaka bato na bokono. Wana nde nyonso nazali na yango."
+        # Vaccines protect people from disease. That's all I have.
+        expect:
+          - event: function_call
+            calls:
+              - name: record_answer
+          - event: flow_node
+            text_matches: ['^question_information_trust$']
+      - user: "Nayokaka yango epai ya munganga, mpe nandimaka ye. Ezali bongo kaka."
+        # I hear about it from the doctor, and I trust him. That's it.
+        expect:
+          - event: function_call
+            calls:
+              - name: record_answer
+          - event: flow_node
+            text_matches: ['^question_household$']
+      - user: "Te, nazali na bana te, mpe nabokolaka bana te."   # No, I have no children and look after none.
+        expect:
+          - event: function_call
+            calls:
+              - name: record_answer
+            eval: "the themes include no_children"
+          - event: response
+            text_contains: Mpo na yo moko
+          - event: flow_node
+            text_matches: ['^question_own_vaccination$']
+
+  # Barge-in during an LLM follow-up: the participant cuts in 400 ms after it starts.
   - name: barge_in
     turns:
       - expect:
-          - event: response
-            eval: "the bot greets the person and asks for their consent to take part"
+          - event: flow_node
+            text_matches: ['^consent$']
       - user: "Iyo, nandimi."
         expect:
-          - event: response
-            eval: "the bot asks the person's age or whether they are 18 or older"
+          - event: flow_node
+            text_matches: ['^age$']
       - user: "Nazali na mibu 40."
         expect:
-          # Match this turn's llm_started, so send_after below anchors on it
-          # and not on the greeting's.
+          - event: flow_node
+            text_matches: ['^question_first_impressions$']
+      - user: "Ezali mwa pasi koloba."   # It's a bit hard to say.
+        expect:
+          # Match this turn's llm_started, so send_after anchors on it.
           - event: llm_started
       - user: "Pardon, nabosanaki koloba: nazali mama ya bana misato."   # Sorry, I forgot to say: I'm a mother of three.
         send_after: {event: llm_started, delay_ms: 400}
@@ -195,5 +404,5 @@ scenarios:
           - event: response
             eval: >-
               the bot takes in the interjection (e.g. acknowledges the three
-              children, or asks about vaccines for the children) and carries
-              the interview on; it does not ignore what the person just said
+              children or asks about vaccines for them) and carries the
+              interview on; it does not ignore what the person just said
