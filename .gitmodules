@@ -1,0 +1,4 @@
+[submodule "stt-benchmark"]
+	path = stt-benchmark
+	url = https://github.com/jaydamani/stt-benchmark.git
+	branch = lingala-french
