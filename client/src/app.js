@@ -27,6 +27,7 @@ class VoiceChatClient {
     this.micStatus = document.getElementById('mic-status');
     this.conversationLog = document.getElementById('conversation-log');
     this.eventsLog = document.getElementById('events-log');
+    this.recordedLog = document.getElementById('recorded-log');
 
     // Populate transport selector with available transports
     this.transportSelect.innerHTML = '';
@@ -107,13 +108,17 @@ class VoiceChatClient {
           onBotReady: () => {
             this.addEvent('bot-ready', 'Bot is ready to talk');
           },
-          onUserTranscript: (data) => {
-            if (data.final) {
-              this.addConversationMessage(data.text, 'user');
+          // The bot sends every line of its call record (bot.py, call.on_line).
+          onServerMessage: (data) => {
+            if (data?.type !== 'call_line') return;
+            if (data.kind === 'user' || data.kind === 'assistant') {
+              this.addConversationMessage(data.text, data.kind === 'user' ? 'user' : 'bot');
+            } else if (data.kind === 'outcome') {
+              this.outcome = data.text;
+            } else if (data.kind !== 'call_start') {
+              this.addEvent(data.kind, data.text, this.recordedLog);
+              this.recorded.push(data);
             }
-          },
-          onBotTranscript: (data) => {
-            this.addConversationMessage(data.text, 'bot');
           },
           onError: (error) => {
             this.addEvent('error', error.message);
@@ -169,10 +174,11 @@ class VoiceChatClient {
     this.updateMicButton(this.client.isMicEnabled);
     this.addEvent('connected', 'Successfully connected to bot');
 
-    // Clear placeholder
-    if (this.conversationLog.querySelector('.placeholder')) {
-      this.conversationLog.innerHTML = '';
-    }
+    // Clear placeholder and the previous call's lines
+    this.recorded = [];
+    this.outcome = 'disconnected'; // until the bot reports one
+    this.conversationLog.innerHTML = '';
+    this.recordedLog.innerHTML = '';
   }
 
   onDisconnected() {
@@ -183,6 +189,30 @@ class VoiceChatClient {
     this.transportSelect.disabled = false;
     this.updateMicButton(false);
     this.addEvent('disconnected', 'Disconnected from bot');
+    this.showSummary();
+  }
+
+  // End-of-call summary: outcome, then each recorded line, with its question when it has one.
+  showSummary() {
+    if (!this.recorded) return;
+    const box = document.createElement('div');
+    box.className = 'conversation-message summary';
+    const title = document.createElement('div');
+    title.className = 'role';
+    title.textContent = `Call summary: ${this.outcome}`;
+    box.appendChild(title);
+    const list = document.createElement('dl');
+    for (const line of this.recorded) {
+      const dt = document.createElement('dt');
+      dt.textContent = line.question ?? line.kind;
+      const dd = document.createElement('dd');
+      dd.textContent = line.kind.startsWith('skipped ') ? `skipped (${line.text})` : line.text;
+      list.append(dt, dd);
+    }
+    box.appendChild(list);
+    this.conversationLog.appendChild(box);
+    this.conversationLog.scrollTop = this.conversationLog.scrollHeight;
+    this.recorded = null;
   }
 
   updateMicButton(enabled) {
@@ -212,7 +242,7 @@ class VoiceChatClient {
     this.conversationLog.scrollTop = this.conversationLog.scrollHeight;
   }
 
-  addEvent(eventName, data) {
+  addEvent(eventName, data, log = this.eventsLog) {
     const eventDiv = document.createElement('div');
     eventDiv.className = 'event-entry';
 
@@ -240,8 +270,8 @@ class VoiceChatClient {
     eventDiv.appendChild(nameSpan);
     eventDiv.appendChild(dataSpan);
 
-    this.eventsLog.appendChild(eventDiv);
-    this.eventsLog.scrollTop = this.eventsLog.scrollHeight;
+    log.appendChild(eventDiv);
+    log.scrollTop = log.scrollHeight;
   }
 }
 

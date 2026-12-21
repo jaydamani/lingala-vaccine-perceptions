@@ -109,6 +109,7 @@ class CallRecord:
         (HERE / "calls").mkdir(exist_ok=True)
         self.path = HERE / "calls" / f"{datetime.now(UTC):%Y%m%d_%H%M%S}_{call_id}.txt"
         self.latencies: list[float] = []  # seconds, user stopped -> bot started speaking
+        self.on_line = None  # (kind, text) -> None; bot.py forwards each line to the client
         self.outcome = "disconnected"  # until the interview reaches an end
         self.append_line("call_start", f"call_id={call_id} transport={transport}")
 
@@ -117,6 +118,19 @@ class CallRecord:
         text = " ".join(content.split())  # newlines inside text become spaces
         with self.path.open("a", encoding="utf-8") as f:
             f.write(f"[{stamp} {kind}] {text}\n")
+        if self.on_line:
+            self.on_line(kind, text)
+
+    @property
+    def outcome(self) -> str:
+        return self._outcome
+
+    @outcome.setter
+    def outcome(self, value: str):
+        """Sent to the client as it's set: call_end, which also has it, comes after the pipeline is gone."""
+        self._outcome = value
+        if self.on_line:
+            self.on_line("outcome", value)
 
     def end(self):
         """Last line, once the call is over. A file without it means the process crashed."""

@@ -20,6 +20,7 @@ Run the bot using::
     uv run bot.py
 """
 
+import asyncio
 import os
 import uuid
 
@@ -31,6 +32,7 @@ from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.frameworks.rtvi import RTVIServerMessageFrame
 from pipecat.processors.aggregators.llm_response_universal import (
     AssistantTurnStoppedMessage,
     LLMContextAggregatorPair,
@@ -47,7 +49,7 @@ from pipecat.transports.base_transport import BaseTransport
 from pipecat.turns.user_mute import FirstSpeechUserMuteStrategy
 from pipecat.workers.runner import WorkerRunner
 
-from interview import SCRIPT, CallRecord, LLMGate, TypedTurnObserver, consent_node, say
+from interview import QUESTIONS, SCRIPT, CallRecord, LLMGate, TypedTurnObserver, consent_node, say
 
 load_dotenv(override=True)
 
@@ -133,6 +135,16 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         worker=worker, llm=llm, context_aggregator=context_aggregator, transport=transport
     )
     flow_manager.state["record"] = call
+    # The client's transcript and "Recorded" panels show exactly what goes in the call file.
+    questions = {q["id"]: q["text"] for q in QUESTIONS}
+
+    def on_line(kind: str, text: str):
+        data = {"type": "call_line", "kind": kind, "text": text}
+        if kind.startswith(("answer ", "skipped ")):
+            data["question"] = questions[kind.split(" ", 1)[1]]
+        asyncio.create_task(worker.queue_frame(RTVIServerMessageFrame(data=data)))
+
+    call.on_line = on_line
     opened = False
     silences = 0  # in a row
     typing = False  # a text session (evals): typed turns never stop the idle timer
@@ -220,6 +232,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             call.append_line("assistant", message.content)
 
     await runner.run()
+    call.on_line = None  # the pipeline is gone
     call.end()
 
 

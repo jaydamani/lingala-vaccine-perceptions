@@ -311,3 +311,12 @@ select.control {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.conversation-message.summary dt {
+  margin-top: 0.5rem;
+  font-weight: 500;
+}
+
+.conversation-message.summary dd {
+  margin: 0;
+}
