@@ -312,11 +312,204 @@ select.control {
   white-space: nowrap;
 }
 
-.conversation-message.summary dt {
-  margin-top: 0.5rem;
+/* Conversation beside the interview checklist */
+.call-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 0.5rem;
+}
+
+.interview-panel {
+  width: 36%;
+  flex-shrink: 0;
+}
+
+/* Shared bits */
+.note {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.chip {
+  display: inline-block;
+  margin: 0.25rem 0.25rem 0 0;
+  padding: 0 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--client-foreground);
+  background: color-mix(in oklab, var(--client-foreground) 15%, transparent);
+}
+
+.banner,
+.badge {
+  --tone: var(--muted-foreground);
+  color: var(--tone);
+  background: color-mix(in oklab, var(--tone) 12%, transparent);
+}
+
+.good {
+  --tone: var(--active-background);
+}
+
+.warn {
+  --tone: oklch(0.77 0.16 70);
+}
+
+.banner {
+  margin: 0.75rem 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in oklab, var(--tone) 35%, transparent);
+  font-size: 0.875rem;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 0.125rem 0.625rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* B: interview checklist */
+.steps {
+  margin: 0;
+  padding: 0.5rem 0;
+  list-style: none;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 1.25rem 1fr;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.steps .dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: 0.25rem;
+  border-radius: 50%;
+  border: 2px solid var(--muted-foreground);
+}
+
+.steps .label {
   font-weight: 500;
 }
 
-.conversation-message.summary dd {
-  margin: 0;
+.steps .done .dot {
+  background: var(--active-background);
+  border-color: var(--active-background);
+}
+
+.steps .current .dot {
+  border-color: oklch(0.77 0.16 70);
+  box-shadow: 0 0 0 4px color-mix(in oklab, oklch(0.77 0.16 70) 20%, transparent);
+}
+
+.steps .todo,
+.steps .unreached,
+.steps .skipped {
+  color: var(--muted-foreground);
+}
+
+.steps .todo .dot,
+.steps .unreached .dot {
+  opacity: 0.4;
+}
+
+/* End-of-call summary dialog */
+.summary-card {
+  width: min(56rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  overflow-y: auto;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.4);
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 50%);
+}
+
+.summary-card::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.summary-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.summary-actions .control {
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.summary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+}
+
+.summary-head h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.summary-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-block: 1px solid var(--border);
+}
+
+.summary-stats div {
+  padding: 0.625rem 1rem;
+  border-right: 1px solid var(--border);
+}
+
+.summary-stats div:last-child {
+  border-right: 0;
+}
+
+.summary-stats b {
+  display: block;
+  font-size: 1.125rem;
+}
+
+.summary-stats span {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.summary-card table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.summary-card th,
+.summary-card td {
+  padding: 0.625rem 1rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.summary-card th {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.summary-card tr:last-child td {
+  border-bottom: 0;
+}
+
+.summary-card tr:not(.done) td {
+  color: var(--muted-foreground);
 }

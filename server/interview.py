@@ -109,17 +109,22 @@ class CallRecord:
         (HERE / "calls").mkdir(exist_ok=True)
         self.path = HERE / "calls" / f"{datetime.now(UTC):%Y%m%d_%H%M%S}_{call_id}.txt"
         self.latencies: list[float] = []  # seconds, user stopped -> bot started speaking
-        self.on_line = None  # (kind, text) -> None; bot.py forwards each line to the client
+        # (kind, text, fields) -> None; bot.py forwards each line to the client, which
+        # reads `fields` rather than parsing `text`.
+        self.on_line = None
         self.outcome = "disconnected"  # until the interview reaches an end
         self.append_line("call_start", f"call_id={call_id} transport={transport}")
 
-    def append_line(self, kind: str, content: str):
+    def append_line(self, kind: str, content: str = "", **fields):
+        """A line of free text (`content`), or of `fields`, written as key=value."""
+        if fields:
+            content = " ".join(f"{k}={field_text(v)}" for k, v in fields.items())
         stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         text = " ".join(content.split())  # newlines inside text become spaces
         with self.path.open("a", encoding="utf-8") as f:
             f.write(f"[{stamp} {kind}] {text}\n")
         if self.on_line:
-            self.on_line(kind, text)
+            self.on_line(kind, text, fields)
 
     @property
     def outcome(self) -> str:
@@ -130,7 +135,7 @@ class CallRecord:
         """Sent to the client as it's set: call_end, which also has it, comes after the pipeline is gone."""
         self._outcome = value
         if self.on_line:
-            self.on_line("outcome", value)
+            self.on_line("outcome", value, {})
 
     def end(self):
         """Last line, once the call is over. A file without it means the process crashed."""
@@ -149,6 +154,15 @@ def record(flow_manager: FlowManager) -> CallRecord:
 
 def quote(text: str | None) -> str:
     return json.dumps(text, ensure_ascii=False)
+
+
+def field_text(value) -> str:
+    """A field as the call file writes it: lists comma-joined, strings quoted."""
+    if isinstance(value, list):
+        return ",".join(value)
+    if isinstance(value, str):
+        return quote(value)
+    return json.dumps(value)  # true/false, null, numbers
 
 
 def replies_since(messages: list, text: str) -> int:
@@ -257,7 +271,7 @@ async def end_interview(flow_manager: FlowManager, reason: str):
     Args:
         reason: Why they want to stop, in a few English words.
     """
-    record(flow_manager).append_line("end_interview", f"reason={quote(reason)}")
+    record(flow_manager).append_line("end_interview", reason=reason)
     record(flow_manager).outcome = "stopped_early"
     return {"status": "ended"}, closing_node("stopped_early")
 
@@ -269,7 +283,7 @@ def next_question_node(index: int, flow_manager: FlowManager) -> NodeConfig:
         skip = q.get("skip_if")
         if skip and skip["theme"] in themes.get(skip["question"], []):
             record(flow_manager).append_line(
-                f"skipped {q['id']}", f"skip_if={skip['question']}.{skip['theme']}"
+                f"skipped {q['id']}", skip_if=f"{skip['question']}.{skip['theme']}"
             )
             continue
         return question_node(QUESTIONS.index(q))
@@ -284,7 +298,8 @@ def question_node(index: int) -> NodeConfig:
         flow_manager.state["themes"][q["id"]] = args["themes"]
         record(flow_manager).append_line(
             f"answer {q['id']}",
-            f"themes={','.join(args['themes'])} summary={quote(args['summary'])}",
+            themes=args["themes"],
+            summary=args["summary"],
         )
         return {"status": "recorded"}, next_question_node(index + 1, flow_manager)
 
@@ -330,8 +345,7 @@ async def record_age(
         return {"status": "error", "error": "No usable age. Ask again."}, None
     eligible = years >= SCRIPT["min_age"]
     record(flow_manager).append_line(
-        "age",
-        f"age={years} date_of_birth={date_of_birth or 'null'} eligible={str(eligible).lower()}",
+        "age", age=years, date_of_birth=date_of_birth, eligible=eligible
     )
     if not eligible:
         record(flow_manager).outcome = "under_age"
@@ -357,7 +371,7 @@ async def record_consent(flow_manager: FlowManager, consented: bool, consent_quo
         consent_quote: Their answer, word for word.
     """
     record(flow_manager).append_line(
-        "consent", f"consented={str(consented).lower()} quote={quote(consent_quote)}"
+        "consent", consented=consented, quote=consent_quote
     )
     if not consented:
         record(flow_manager).outcome = "declined"

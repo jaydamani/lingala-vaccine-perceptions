@@ -7,6 +7,25 @@ import {
   createTransport,
 } from './config';
 
+// The bot's outcomes (interview.py): heading and tone for the banner and summary.
+const OUTCOMES = {
+  completed: ['Interview completed', 'good'],
+  stopped_early: ['Ended early', 'warn'],
+  declined: ['Declined to take part', 'warn'],
+  under_age: ['Not eligible: under age', 'warn'],
+  no_response: ['No response', 'warn'],
+  disconnected: ['Disconnected before the end', 'muted'],
+};
+
+function el(tag, className = '', text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const chips = (themes = []) => themes.map((t) => el('span', 'chip', t));
+
 class VoiceChatClient {
   constructor() {
     this.client = null;
@@ -27,6 +46,8 @@ class VoiceChatClient {
     this.micStatus = document.getElementById('mic-status');
     this.conversationLog = document.getElementById('conversation-log');
     this.eventsLog = document.getElementById('events-log');
+    this.interviewLog = document.getElementById('interview-log');
+    this.interviewTitle = document.getElementById('interview-title');
 
     // Populate transport selector with available transports
     this.transportSelect.innerHTML = '';
@@ -86,6 +107,11 @@ class VoiceChatClient {
     try {
       this.addEvent('connecting', `Using ${this.transportType} transport`);
 
+      // A fresh call: set before connecting, since the bot's messages can beat onConnected.
+      this.call = { answers: {}, outcome: 'disconnected', started: Date.now(), ended: false };
+      this.conversationLog.innerHTML = '';
+      this.renderInterview();
+
       // Create transport using config
       const transport = await createTransport(this.transportType);
 
@@ -107,17 +133,8 @@ class VoiceChatClient {
           onBotReady: () => {
             this.addEvent('bot-ready', 'Bot is ready to talk');
           },
-          // The bot sends every line of its call record (bot.py, call.on_line).
-          onServerMessage: (data) => {
-            if (data?.type !== 'call_line') return;
-            if (data.kind === 'user' || data.kind === 'assistant') {
-              this.addConversationMessage(data.text, data.kind === 'user' ? 'user' : 'bot');
-            } else if (data.kind === 'outcome') {
-              this.outcome = data.text;
-            } else if (data.kind !== 'call_start') {
-              this.recorded.push(data);
-            }
-          },
+          // The bot sends its questions, then every line of its call record (bot.py).
+          onServerMessage: (data) => this.onCallMessage(data),
           onError: (error) => {
             this.addEvent('error', error.message);
           },
@@ -171,11 +188,6 @@ class VoiceChatClient {
     this.transportSelect.disabled = true;
     this.updateMicButton(this.client.isMicEnabled);
     this.addEvent('connected', 'Successfully connected to bot');
-
-    // Clear placeholder and the previous call's lines
-    this.recorded = [];
-    this.outcome = 'disconnected'; // until the bot reports one
-    this.conversationLog.innerHTML = '';
   }
 
   onDisconnected() {
@@ -186,30 +198,155 @@ class VoiceChatClient {
     this.transportSelect.disabled = false;
     this.updateMicButton(false);
     this.addEvent('disconnected', 'Disconnected from bot');
-    this.showSummary();
+    if (this.call && !this.call.ended) {
+      this.call.ended = true;
+      this.call.duration = Date.now() - this.call.started;
+      this.renderInterview();
+      this.showSummary();
+    }
   }
 
-  // End-of-call summary: outcome, then each recorded line, with its question when it has one.
-  showSummary() {
-    if (!this.recorded) return;
-    const box = document.createElement('div');
-    box.className = 'conversation-message summary';
-    const title = document.createElement('div');
-    title.className = 'role';
-    title.textContent = `Call summary: ${this.outcome}`;
-    box.appendChild(title);
-    const list = document.createElement('dl');
-    for (const line of this.recorded) {
-      const dt = document.createElement('dt');
-      dt.textContent = line.question ?? line.kind;
-      const dd = document.createElement('dd');
-      dd.textContent = line.kind.startsWith('skipped ') ? `skipped (${line.text})` : line.text;
-      list.append(dt, dd);
+  onCallMessage(data) {
+    if (data?.type === 'call_questions') {
+      this.questions = data.questions; // the same every call, so kept across calls
+    } else if (data?.type === 'call_line' && this.call) {
+      const { kind, text, fields } = data;
+      const [verb, id] = kind.split(' '); // "answer <question id>", "skipped <question id>"
+      if (kind === 'user' || kind === 'assistant') {
+        this.addConversationMessage(text, kind === 'user' ? 'user' : 'bot');
+        return;
+      }
+      if (kind === 'outcome') this.call.outcome = text;
+      else if (kind === 'consent' || kind === 'age') this.call[kind] = fields;
+      else if (kind === 'end_interview') this.call.reason = fields.reason;
+      else if (verb === 'answer' || verb === 'skipped') {
+        this.call.answers[id] = { ...fields, skipped: verb === 'skipped' };
+      } else return;
+    } else return;
+    this.renderInterview();
+  }
+
+  // One row per step of the interview: consent, age, then every question in full.
+  steps() {
+    const { consent, age, answers, outcome, ended } = this.call;
+    const rows = [
+      {
+        label: 'Consent',
+        answer: consent && `${consent.consented ? 'Yes' : 'No'}: "${consent.quote}"`,
+      },
+      {
+        label: 'Age',
+        answer:
+          age && `${age.age}, ${age.eligible ? 'eligible' : 'not eligible'}`,
+      },
+      ...(this.questions ?? []).map((q) => {
+        const a = answers[q.id];
+        return {
+          label: q.text,
+          question: true,
+          answer: a && !a.skipped ? `"${a.summary}"` : null,
+          themes: a && !a.skipped ? a.themes : [],
+          skipped: a?.skipped,
+        };
+      }),
+    ];
+    const over = ended || outcome !== 'disconnected';
+    let current = !over;
+    for (const row of rows) {
+      if (row.answer) row.state = 'done';
+      else if (row.skipped) row.state = 'skipped';
+      else if (current) {
+        row.state = 'current';
+        current = false;
+      } else row.state = over ? 'unreached' : 'todo';
     }
-    box.appendChild(list);
-    this.conversationLog.appendChild(box);
-    this.conversationLog.scrollTop = this.conversationLog.scrollHeight;
-    this.recorded = null;
+    return rows;
+  }
+
+  // B: the live checklist beside the transcript.
+  renderInterview() {
+    this.interviewLog.innerHTML = '';
+    if (!this.call) return;
+    const rows = this.steps();
+    const qs = rows.filter((r) => r.question);
+    this.interviewTitle.textContent = `Interview · ${qs.filter((r) => r.state === 'done').length} / ${qs.length}`;
+    if (this.call.ended || this.call.outcome !== 'disconnected') {
+      const [title, tone] = OUTCOMES[this.call.outcome] ?? [this.call.outcome, 'muted'];
+      this.interviewLog.append(
+        el('div', `banner ${tone}`, this.call.reason ? `${title}: ${this.call.reason}` : title),
+      );
+    }
+    const list = el('ul', 'steps');
+    for (const row of rows) {
+      const li = el('li', row.state);
+      const body = el('div');
+      body.append(el('div', 'label', row.label));
+      const note = {
+        current: 'asking now',
+        skipped: 'skipped',
+        unreached: 'not reached',
+      }[row.state];
+      if (row.answer) body.append(el('div', 'answer', row.answer), ...chips(row.themes));
+      else if (note) body.append(el('div', 'note', note));
+      li.append(el('span', 'dot'), body);
+      list.append(li);
+    }
+    this.interviewLog.append(list);
+  }
+
+  // The end-of-call summary, shown over the page.
+  showSummary() {
+    const { outcome, reason, consent, age, duration } = this.call;
+    const [title, tone] = OUTCOMES[outcome] ?? [outcome, 'muted'];
+    const rows = this.steps();
+    const qs = rows.filter((r) => r.question);
+    // Over the page, so it can't be missed; closing it leaves the transcript beneath.
+    const card = el('dialog', 'summary-card');
+
+    const head = el('div', 'summary-head');
+    const heading = el('div');
+    heading.append(el('h3', '', title));
+    if (reason) heading.append(el('div', 'note', reason));
+    head.append(heading, el('span', `badge ${tone}`, outcome.replace('_', ' ')));
+
+    const stats = el('div', 'summary-stats');
+    const mins = Math.floor(duration / 60000);
+    const secs = String(Math.floor(duration / 1000) % 60).padStart(2, '0');
+    for (const [value, label] of [
+      [`${qs.filter((r) => r.state === 'done').length} / ${qs.length}`, 'questions answered'],
+      [`${mins}:${secs}`, 'duration'],
+      [age?.age ?? '–', age ? (age.eligible ? 'age · eligible' : 'age · not eligible') : 'age'],
+      [consent ? (consent.consented ? 'Yes' : 'No') : '–', 'consent'],
+    ]) {
+      const stat = el('div');
+      stat.append(el('b', '', value), el('span', '', label));
+      stats.append(stat);
+    }
+
+    const table = el('table');
+    const header = el('tr');
+    header.append(el('th', '', 'Question'), el('th', '', 'Answer'), el('th', '', 'Themes'));
+    table.append(header);
+    for (const row of qs) {
+      const tr = el('tr', row.state);
+      const themes = el('td');
+      themes.append(...chips(row.themes));
+      tr.append(
+        el('td', '', row.label),
+        el('td', '', row.answer ?? { skipped: 'skipped', current: 'asked, no answer' }[row.state] ?? 'not reached'),
+        themes,
+      );
+      table.append(tr);
+    }
+
+    const actions = el('form', 'summary-actions');
+    actions.method = 'dialog'; // its button closes the dialog natively, as Escape does
+    actions.append(el('button', 'control', 'Close'));
+    card.append(head, stats, table, actions);
+
+    card.addEventListener('close', () => card.remove());
+    document.body.append(card);
+    card.showModal();
   }
 
   updateMicButton(enabled) {

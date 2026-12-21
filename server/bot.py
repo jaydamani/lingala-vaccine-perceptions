@@ -135,13 +135,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         worker=worker, llm=llm, context_aggregator=context_aggregator, transport=transport
     )
     flow_manager.state["record"] = call
-    # The client's transcript and "Recorded" panels show exactly what goes in the call file.
-    questions = {q["id"]: q["text"] for q in QUESTIONS}
-
-    def on_line(kind: str, text: str):
-        data = {"type": "call_line", "kind": kind, "text": text}
-        if kind.startswith(("answer ", "skipped ")):
-            data["question"] = questions[kind.split(" ", 1)[1]]
+    # The client's transcript, interview panel and summary show exactly what goes in the call file.
+    def on_line(kind: str, text: str, fields: dict):
+        data = {"type": "call_line", "kind": kind, "text": text, "fields": fields}
         asyncio.create_task(worker.queue_frame(RTVIServerMessageFrame(data=data)))
 
     call.on_line = on_line
@@ -210,6 +206,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info("Client connected")
+        # The client lists every question up front and ticks them off as call lines arrive.
+        await worker.queue_frame(
+            RTVIServerMessageFrame(
+                data={"type": "call_questions", "questions": [{"id": q["id"], "text": q["text"]} for q in QUESTIONS]}
+            )
+        )
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
