@@ -104,6 +104,10 @@ class VoiceChatClient {
   }
 
   async connect() {
+    // Cold starts can take ~10s: lock the button so a second click can't start a second call.
+    this.connectBtn.disabled = true;
+    this.connectBtn.textContent = 'Connecting…';
+    this.transportSelect.disabled = true;
     try {
       this.addEvent('connecting', `Using ${this.transportType} transport`);
 
@@ -159,6 +163,11 @@ class VoiceChatClient {
     } catch (error) {
       this.addEvent('error', error.message);
       console.error('Connection error:', error);
+      if (!this.isConnected) {
+        this.connectBtn.disabled = false;
+        this.connectBtn.textContent = 'Connect';
+        this.transportSelect.disabled = false;
+      }
     }
   }
 
@@ -182,6 +191,7 @@ class VoiceChatClient {
 
   onConnected() {
     this.isConnected = true;
+    this.connectBtn.disabled = false;
     this.connectBtn.textContent = 'Disconnect';
     this.connectBtn.classList.add('disconnect');
     this.micBtn.disabled = false;
@@ -192,6 +202,7 @@ class VoiceChatClient {
 
   onDisconnected() {
     this.isConnected = false;
+    this.connectBtn.disabled = false;
     this.connectBtn.textContent = 'Connect';
     this.connectBtn.classList.remove('disconnect');
     this.micBtn.disabled = true;
