@@ -1,184 +1,116 @@
 # lingala-vaccine-perceptions
 
-A Pipecat AI voice agent built with a cascade pipeline (STT → LLM → TTS).
+A Pipecat voice agent that runs a short qualitative phone-style interview **in Lingala** about vaccine perceptions. It greets the respondent, takes verbal consent, checks they are 18+, asks open-ended questions, and closes warmly. Every call writes a structured record: the transcript, the answers with their themes, and latency figures.
 
-## Configuration
+The brief is in [REQUIREMENT.md](REQUIREMENT.md).
 
-- **Bot Type**: Web
-- **Transport(s)**: SmallWebRTC
-- **Pipeline**: Cascade
-  - **STT**: Gemini Transcribe Live
-  - **LLM**: DeepSeek V4 Flash on Baseten
-  - **TTS**: ElevenLabs
-- **Features**:
-  - Transcription
+## Stack
 
-## Setup
+| Part | Choice |
+|---|---|
+| Framework | Pipecat 1.19, cascade pipeline (STT → LLM → TTS), Pipecat Flows for the interview |
+| STT | Gemini Transcribe Live (`gemini-transcribe-live-1`), Lingala + French |
+| LLM | DeepSeek V4 Flash on Baseten |
+| TTS | ElevenLabs (`eleven_v4_turbo`, dialogue service) |
+| Transport | SmallWebRTC (browser). The eval harness and a Twilio-style WebSocket are used for testing. |
+| Client | Vanilla JS (Vite): live transcript, question progress, end-of-call summary |
 
-### Server
+## Running it
 
-1. **Navigate to server directory**:
+You need Docker. Node is only needed for the custom client, and Python 3.11–3.14 with [uv](https://docs.astral.sh/uv/) only for running without Docker or running the tests.
 
-   ```bash
-   cd server
-   ```
-
-2. **Install dependencies**:
-
-   ```bash
-   uv sync
-   ```
-
-3. **Configure environment variables**:
-
-   ```bash
-   cp .env.example .env
-   # Edit .env and add your API keys
-   ```
-
-4. **Run the bot**:
-
-   ```bash
-   uv run bot.py
-   ```
-
-   The runner serves every transport; the caller selects which one (a web/mobile
-   client picks its transport when it connects; a telephony provider connects to
-   `/ws`). To talk to the bot locally, open http://localhost:7860/client. It runs
-   over SmallWebRTC, a dev dependency that the Docker image (`uv sync --no-dev`)
-   leaves out.
-
-## Testing with evals
-
-This project includes behavioral evals: scripted conversations that drive the bot headless — no live call needed. Starter scenarios live in `server/evals/`; edit them as your bot takes shape and copy them to add more.
-
-The eval tooling is a dev dependency: `uv sync` installs it, and the Docker image, which syncs with `--no-dev`, leaves it out. A deployed bot needs nothing extra: `create_transport()` in `bot.py` builds the eval transport when the harness connects.
-
-From `server/`, run the bot, then drive scenarios against it from a second terminal (the bot stays up across runs):
+### Server (Docker)
 
 ```bash
-uv run bot.py
-# In another terminal:
-uv run pipecat eval run evals/interview_scripted.yaml -v   # fast text-mode check
-uv run pipecat eval run evals/interview_audio.yaml -v      # full audio round trip
+cd server
+cp .env.example .env   # add GOOGLE_API_KEY, BASETEN_API_KEY and ELEVENLABS_API_KEY
+docker build -t lingala-bot .
+docker run --rm -p 7860:7860 --env-file .env -v "$(pwd)/calls:/app/calls" lingala-bot python bot.py --host 0.0.0.0
 ```
 
-The scripted and audio scenarios call no judge model: the harness runs only the deterministic checks (fixed lines, nodes, tool calls), and the judgement criteria sit in the files as `# review:` comments for Claude subagents to check against the logs (the `run-llm-test` skill).
+To talk to the bot, open http://localhost:7860/client in your browser and allow microphone access.
 
-### Client
+- The image's default command starts the Pipecat Cloud entry point. `python bot.py --host 0.0.0.0` overrides it to run the local server, which includes the browser test page.
+- The `-v` mount keeps the call records on your machine, in `server/calls/`.
 
-1. **Navigate to client directory**:
+Without Docker: `uv sync && uv run bot.py`.
 
-   ```bash
-   cd client
-   ```
-
-2. **Install dependencies**:
-
-   ```bash
-   npm install
-   ```
-
-3. **Configure environment variables**:
-
-   ```bash
-   cp env.example .env.local
-   # Edit .env.local if needed (defaults to localhost:7860)
-   ```
-
-   > **Note:** Environment variables in Vite are bundled into the client and exposed in the browser. For production applications that require secret protection, consider implementing a backend proxy server to handle API requests and manage sensitive credentials securely.
-
-
-4. **Run development server**:
-
-   ```bash
-   npm run dev
-   ```
-
-5. **Open browser**:
-
-   http://localhost:5173
-
-## Project Structure
-
-```
-lingala-vaccine-perceptions/
-├── server/              # Python bot server
-│   ├── bot.py           # Main bot implementation
-│   ├── evals/           # Behavioral eval scenarios
-│   ├── pyproject.toml   # Python dependencies
-│   ├── env.example      # Environment variables template
-│   ├── .env             # Your API keys (git-ignored)
-│   ├── Dockerfile       # Container image for Pipecat Cloud
-│   └── pcc-deploy.toml  # Pipecat Cloud deployment config
-├── client/              # Vanilla application
-│   ├── src/             # Client source code
-│   ├── package.json     # Node dependencies
-│   └── ...
-├── .gitignore           # Git ignore patterns
-└── README.md            # This file
-```
-
-## Deploying to Pipecat Cloud
-
-Deploying uses the Pipecat CLI's Pipecat Cloud plugin. Install the CLI with it:
+### Client (optional, the custom UI)
 
 ```bash
+cd client
+npm install
+cp env.example .env.local   # defaults to localhost:7860
+npm run dev                 # http://localhost:5173
+```
+
+### Call records
+
+Each call is appended to `server/calls/<timestamp>_<id>.txt` as it happens, one line per event: the transcript, consent, age, each answer (`summary` in the respondent's own words, plus `themes`), the outcome, and a final `call_end` line with p50/p95 latency. Latency is measured from when the user stops speaking to when the bot starts. A file with no `call_end` line means the process crashed.
+
+### Pipecat Cloud (optional)
+
+The same image deploys to Pipecat Cloud with `server/pcc-deploy.toml`:
+
+```bash
+cd server
 uv tool install "pipecat-ai[cli]" --with pipecatcloud
+pipecat cloud auth login
+pipecat cloud secrets set lingala-vaccine-perceptions-secrets --file .env --skip
+pipecat cloud deploy --yes
 ```
 
-This project is configured for deployment to Pipecat Cloud. You can learn how to deploy to Pipecat Cloud in the [Pipecat Quickstart Guide](https://docs.pipecat.ai/getting-started/quickstart#step-2-deploy-to-production).
+## Testing
 
-Refer to the [Pipecat Cloud Documentation](https://docs.pipecat.ai/pipecat-cloud/introduction) to learn more about configuring, deploying, and managing your agents in Pipecat Cloud.
-
-## Building with an AI coding agent
-
-This project is ready for Claude Code, Codex, or another coding agent: `AGENTS.md` tells the agent how to extend, run, and test this bot.
-
-### The Context Hub
-
-The **Pipecat Context Hub** is a local index of Pipecat docs, examples, and API source that your agent queries over MCP, so it writes current APIs instead of outdated ones from its training data. `pipecat init` registers its MCP server with the coding agents it finds, unless you passed `--no-context-hub`; if yours isn't set up, run `pipecat context-hub install --no-refresh`. Build the index once, before your first session (a few minutes and about 900 MB):
+From `server/`:
 
 ```bash
-pipecat context-hub refresh
+uv run pytest                                           # code-only checks: age, re-ask cap, skip_if
+uv run pipecat eval suite evals/suite.yaml              # scripted text + audio scenarios, bot spawned for you
+PYTHONPATH=. uv run pipecat eval run evals/interview_e2e.yaml -v -a   # full simulated interview, audio both ways
 ```
 
-The MCP server won't start against an empty index, and MCP servers load at session start, so restart a session that was already open. Re-run the same command after you upgrade Pipecat to pick up newer content. For an editor without a CLI, such as Cursor, VS Code, or Zed, `pipecat context-hub install --print-config` prints the config to paste. See the [Pipecat Context Hub docs](https://docs.pipecat.ai/api-reference/context-hub) for the full setup.
+- **Scripted scenarios** (`interview_scripted.yaml`, `interview_audio.yaml`) check the fixed lines, nodes and tool calls deterministically. They use no LLM judge. The judgement criteria are written as `# review:` comments and checked against the logs by Claude subagents (the `run-llm-test` skill).
+- **End to end** (`interview_e2e.yaml`): a DeepSeek-played respondent ("Mama Ngalula") goes through the whole interview over audio.
+- **`caller.py`**: an LLM caller phones the bot over a Twilio-style WebSocket with the same services. Afterwards, read the transcript in `calls/`.
 
-### Your first prompt: write a spec, not a wish
+## Design choices
 
-Your transport and services are already in place, so describe what the bot should do. A prompt like this gets a working bot on the first pass. Copy it and edit:
+**STT was picked by benchmark.** Lingala support is the hard constraint, so STT was chosen first. We benchmarked five free-tier services on 50 Google FLEURS Lingala clips, then cross-checked them on 10 vaccine-themed TTS sentences with code-switching. Gemini Transcribe Live was the only one under 30% WER (24% plain, 9% meaning-reviewed). It was also the only one that handled a mid-sentence Lingala/French switch. The others drifted into French, Portuguese, or other scripts. Details: [docs/STT-BENCHMARKING.md](docs/STT-BENCHMARKING.md).
 
-```text
-Make this bot a voice assistant for my flower shop, Field & Flower, that
-takes customer orders.
+**The interview is a state machine, and the script is data.** Pipecat Flows nodes: `consent → age → question_<id>… → closing`, plus `not_eligible`. The script (greeting, consent, questions, theme codes, closings, silence prompts) lives in [server/interview.yaml](server/interview.yaml), and the logic lives in [server/interview.py](server/interview.py). Full spec: [docs/conversation-states.md](docs/conversation-states.md).
 
-The bot should be able to:
-  - list the available bouquets
-  - check if a specific flower is in stock
-  - add a flower to the order
-  - get a summary of the order
-  - set the delivery details
-  - place the order
-  - end the conversation
+**Fixed lines are spoken word for word, and the LLM does as little as possible.** The greeting, consent, age question, questions and closings are pre-written Lingala, pushed straight to TTS. The LLM never writes them, so the wording stays reviewed and neutral. The LLM only reads replies, re-asks a vague answer once, and calls the tool that records the answer and tags its themes.
 
-When the conversation starts, the bot greets the user with exactly:
-"This is Field & Flower, your local flower shop. How can I help you today?"
+**Decisions are made in code, not by the LLM.** The LLM reports consent and the stated age or date of birth. Code computes the age and applies the 18+ rule (the bot never tells the respondent what the limit is). It also applies `skip_if` (for example, skip the children questions when the respondent has no children). A gate caps each question at two replies, after which the LLM is forced to record.
 
-This is a demo: use a mock backend for the flower data, and "place the
-order" only needs to log the order.
+**Follow-ups are scripted.** Early versions let the LLM write its own follow-ups. They were inconsistent and hard to test. The final design turns each worthwhile follow-up into its own question in the YAML, with `skip_if` deciding whether it applies.
+
+**Neutral researcher persona.** The bot never recommends vaccination or argues against it, and never corrects misinformation (it is data). It sends medical questions to a *centre de santé*. It speaks Lingala, keeps the respondent's French words, and switches to French only if the respondent does. Answers are recorded in the respondent's own words and language, not translated.
+
+**Turn-taking.** The bot waits for the respondent's "Allo?" (or about 2 s of silence) before greeting. The respondent is muted during the greeting and consent only; after that the bot can be interrupted. After about 8 s of silence the bot re-prompts once, then says goodbye.
+
+**LLM: DeepSeek V4 Flash on Baseten.** It was chosen for speed: Pipecat's benchmark measured a median of about 680 ms on Baseten. Set `BASETEN_MODEL` to use a different model.
+
+## Known limitations
+
+- **Voice:** the ElevenLabs free plan blocks the African-accented library voices (for example Mbayo), so the default is a stock voice with an American accent. To use a different voice, set `ELEVENLABS_VOICE_ID` (needs a paid plan).
+- The Lingala script was written by a non-native speaker and should be reviewed by a native speaker.
+- The STT benchmark used read speech. Expect higher error rates on real, noisy, code-switched calls.
+
+## Repo layout
+
 ```
-
-- **List the capabilities.** Each line becomes a tool the bot can call; vague verbs become vague tools.
-- **Quote wording that matters.** If a greeting, name, or phrase must be exact, give it verbatim; otherwise the LLM improvises.
-- **Say what's mock and what's real**, so the agent builds the backend you asked for and nothing more.
-- **Change services or transports in plain words** ("use a different TTS"); the agent swaps them in the existing bot.
-
-Once the first version works, iterate one feature at a time. The agent checks its own work with the eval harness (see [Testing with evals](#testing-with-evals)), so "run the evals" is a fair ask after any change. It stops and asks for API keys rather than inventing them.
-
-## Learn More
-
-- [Pipecat Documentation](https://docs.pipecat.ai/)
-- [Pipecat GitHub](https://github.com/pipecat-ai/pipecat)
-- [Pipecat Examples](https://github.com/pipecat-ai/pipecat-examples)
-- [Discord Community](https://discord.gg/pipecat)
+server/
+  bot.py              pipeline, transport, silence handling, call record wiring
+  interview.py        Flows nodes, tools, LLM gate, CallRecord
+  interview.yaml      the interview script (Lingala, with English glosses)
+  caller.py           LLM caller for audio test calls
+  evals/              scripted, audio and e2e scenarios
+  tests/              pytest checks
+client/               browser UI
+docs/                 STT benchmark write-up, conversation-state spec
+scripts/              FLEURS fetch and TTS test-set generation for the STT benchmark
+stt-benchmark/        submodule: Pipecat STT benchmark fork for Lingala/French
+.claude/skills/       edit-prompt and run-llm-test skills for working on the bot with Claude Code
+```
