@@ -28,7 +28,12 @@ from dotenv import load_dotenv
 from loguru import logger
 from pipecat.flows import FlowManager
 from pipecat.frames.frames import EndFrame, LLMMessagesUpdateFrame, UserIdleTimeoutUpdateFrame
-from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
+from pipecat.observers.user_bot_latency_observer import (
+    LatencyBreakdown,
+    LatencyOwnerKind,
+    MeasuredFrom,
+    UserBotLatencyObserver,
+)
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -202,6 +207,19 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @latency.event_handler("on_latency_measured")
     async def on_latency_measured(observer, latency_secs: float):
         call.latencies.append(latency_secs)
+
+    # Fires right after on_latency_measured (and once for the greeting, which isn't a reply).
+    @latency.event_handler("on_latency_breakdown")
+    async def on_latency_breakdown(observer, breakdown: LatencyBreakdown):
+        if breakdown.measured_from is not MeasuredFrom.USER_SILENCE:
+            return
+        parts: dict[str, int] = {}  # e.g. "LLM inference (BasetenLLMService)": 412
+        for c in breakdown.contributions:
+            name = c.label
+            if c.owner_kind is LatencyOwnerKind.SERVICE:
+                name += f" ({c.owner.split('#')[0]})"
+            parts[name] = parts.get(name, 0) + round(c.duration_secs * 1000)
+        call.append_line("latency", ms=round(breakdown.total_secs * 1000), parts=parts)
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):

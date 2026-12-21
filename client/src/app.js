@@ -108,7 +108,7 @@ class VoiceChatClient {
       this.addEvent('connecting', `Using ${this.transportType} transport`);
 
       // A fresh call: set before connecting, since the bot's messages can beat onConnected.
-      this.call = { answers: {}, outcome: 'disconnected', started: Date.now(), ended: false };
+      this.call = { answers: {}, latencies: [], outcome: 'disconnected', started: Date.now(), ended: false };
       this.conversationLog.innerHTML = '';
       this.renderInterview();
 
@@ -214,6 +214,12 @@ class VoiceChatClient {
       const [verb, id] = kind.split(' '); // "answer <question id>", "skipped <question id>"
       if (kind === 'user' || kind === 'assistant') {
         this.addConversationMessage(text, kind === 'user' ? 'user' : 'bot');
+        if (kind === 'user') this.call.lastUser = text;
+        return;
+      }
+      if (kind === 'latency') {
+        // user stopped speaking -> bot started speaking, for the reply to the last user turn
+        this.call.latencies.push({ ms: fields.ms, parts: fields.parts ?? {}, after: this.call.lastUser });
         return;
       }
       if (kind === 'outcome') this.call.outcome = text;
@@ -339,14 +345,99 @@ class VoiceChatClient {
       table.append(tr);
     }
 
+    const interview = el('div');
+    interview.append(stats, table);
+    const latency = this.latencyPage();
+    latency.hidden = true;
+
     const actions = el('form', 'summary-actions');
-    actions.method = 'dialog'; // its button closes the dialog natively, as Escape does
-    actions.append(el('button', 'control', 'Close'));
-    card.append(head, stats, table, actions);
+    actions.method = 'dialog'; // its Close button closes the dialog natively, as Escape does
+    const toggle = el('button', 'control', 'Latency →');
+    toggle.type = 'button';
+    toggle.addEventListener('click', () => {
+      latency.hidden = !latency.hidden;
+      interview.hidden = !latency.hidden;
+      toggle.textContent = latency.hidden ? 'Latency →' : '← Interview';
+    });
+    actions.append(toggle, el('button', 'control', 'Close'));
+    card.append(head, interview, latency, actions);
 
     card.addEventListener('close', () => card.remove());
     document.body.append(card);
     card.showModal();
+  }
+
+  // The summary's second page: response latency per bot reply (UserBotLatencyObserver).
+  latencyPage() {
+    const turns = this.call.latencies;
+    const sorted = turns.map((t) => t.ms).sort((a, b) => a - b);
+    // Same nearest-rank percentile as the call file's call_end line (interview.py).
+    const pct = (q) => (sorted.length ? `${sorted[Math.floor(q * (sorted.length - 1))]} ms` : '–');
+    const page = el('div');
+
+    const stats = el('div', 'summary-stats');
+    for (const [value, label] of [
+      [turns.length, 'replies measured'],
+      [pct(0.5), 'median'],
+      [pct(0.95), 'p95'],
+      [pct(1), 'slowest'],
+    ]) {
+      const stat = el('div');
+      stat.append(el('b', '', value), el('span', '', label));
+      stats.append(stat);
+    }
+
+    // Where the time goes: each stage's average over all replies (a stage a reply skipped counts 0).
+    const stages = {};
+    for (const { parts } of turns) {
+      for (const [name, ms] of Object.entries(parts)) stages[name] = (stages[name] ?? 0) + ms;
+    }
+    const avgTotal = turns.reduce((sum, t) => sum + t.ms, 0) / (turns.length || 1);
+    const byStage = el('table');
+    const stageHeader = el('tr');
+    stageHeader.append(el('th', '', 'Stage · service'), el('th', '', 'Average'), el('th', '', 'Share'));
+    byStage.append(stageHeader);
+    for (const [name, sum] of Object.entries(stages).sort((a, b) => b[1] - a[1])) {
+      const avg = Math.round(sum / turns.length);
+      const share = el('td', 'latency');
+      const bar = el('span', 'bar');
+      bar.style.width = `${(avg / avgTotal) * 100}%`;
+      share.append(el('span', '', `${Math.round((avg / avgTotal) * 100)}%`), bar);
+      const tr = el('tr', 'done');
+      tr.append(el('td', '', name), el('td', '', `${avg} ms`), share);
+      byStage.append(tr);
+    }
+
+    const table = el('table');
+    const header = el('tr');
+    header.append(el('th', '', '#'), el('th', '', 'Reply to'), el('th', '', 'Latency'));
+    table.append(header);
+    const max = sorted.at(-1) ?? 1;
+    turns.forEach(({ ms, parts, after }, i) => {
+      const tr = el('tr', 'done');
+      const reply = el('td');
+      reply.append(el('div', '', after ? `"${after}"` : '(opening)'));
+      const split = Object.entries(parts).map(([name, v]) => `${name} ${v} ms`).join(' · ');
+      if (split) reply.append(el('div', 'note', split));
+      const cell = el('td', 'latency');
+      const bar = el('span', 'bar');
+      bar.style.width = `${(ms / max) * 100}%`;
+      cell.append(el('span', '', `${ms} ms`), bar);
+      tr.append(el('td', '', i + 1), reply, cell);
+      table.append(tr);
+    });
+    if (!turns.length) {
+      const tr = el('tr');
+      const td = el('td', '', 'No replies measured.');
+      td.colSpan = 3;
+      tr.append(td);
+      table.append(tr);
+    }
+
+    page.append(stats);
+    if (Object.keys(stages).length) page.append(byStage);
+    page.append(table);
+    return page;
   }
 
   updateMicButton(enabled) {
