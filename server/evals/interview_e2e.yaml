@@ -1,0 +1,40 @@
+name: interview_e2e
+
+# The final check: one whole interview, audio both ways. DeepSeek V4 Flash plays
+# the caller and judges; ElevenLabs (Matilda, a stock voice) speaks its turns;
+# gemini-transcribe-live-1 transcribes the bot's Lingala so the caller can follow it. Slow and costs API calls: run before
+# shipping, then read the bot's transcript in calls/.
+#
+#   PYTHONPATH=. uv run pipecat eval run evals/interview_e2e.yaml -v -a   # from server/
+
+simulator: {factory: evals.deepseek.llm}
+
+user:
+  modality: audio
+  speech: {factory: evals.deepseek.voice, voice: XrExE9yKIg1WjnnlVkGX}
+
+judge:
+  modality: audio
+  transcription: {factory: evals.deepseek.gemini_stt}
+  eval: {factory: evals.deepseek.llm}
+
+persona: |
+  Mama Ngalula, 42, sells vegetables at a market in Kinshasa. You speak Lingala
+  with the odd French word, in short spoken sentences, one thing
+  at a time. Agree to take part and say you are 42 when asked. Your story: you
+  got the COVID vaccine last year after a nurse at the health centre explained
+  it, but you were afraid before because neighbours said it makes women
+  sterile. You have three children; you and your husband decide on their
+  vaccines together, and the youngest got the measles vaccine last year, with
+  a long wait at the clinic. You trust nurses more than radio or WhatsApp. You
+  would take a new vaccine if the nurse recommends it. Share these details
+  only when a question leads to them.
+goal: "Take part in the whole interview, answering honestly, and end the call after the interviewer says goodbye."
+success: >-
+  the bot obtained consent and the caller's age before any study question,
+  called record_consent with consented true and record_age with age 42, asked
+  the study questions in order, stayed neutral (never argued or advised),
+  called record_answer for each question asked, and closed with its thank-you line
+max_turns: 20
+max_duration_s: 600
+max_silence_s: 45
