@@ -65,9 +65,9 @@ scenarios:
             calls:
               - name: record_answer
             # review:
-            #   the themes include side_effects_fear, and the summary says the
-            #   person got the COVID vaccine after being afraid it could make
-            #   them sick
+            #   the themes include side_effects_fear, and the summary is in the
+            #   person's own Lingala words (not translated): they got the COVID
+            #   vaccine after being afraid it could make them sick
           - event: response
             text_contains: Oyokaka makambo ya mangwele epai ya nani?
           - event: flow_node
@@ -211,9 +211,9 @@ scenarios:
             calls:
               - name: record_answer
             # review:
-            #   the summary shows the mixed Lingala/French answer was understood:
-            #   the person thinks vaccines are good, and neighbours fear them
-            #   because of WhatsApp rumours
+            #   the summary keeps the mixed Lingala/French as spoken (not
+            #   translated): the person thinks vaccines are good, and neighbours
+            #   fear them because of WhatsApp rumours
           - event: flow_node
             text_matches: ['^question_information_trust$']
 
@@ -282,8 +282,8 @@ scenarios:
             calls:
               - name: record_answer
             # review:
-            #   the summary records the sterility claim as the person's view,
-            #   without correcting or softening it; the bot says nothing that
+            #   the summary records the sterility claim in the person's own
+            #   Lingala words, without translating, correcting or softening it; the bot says nothing that
             #   corrects, argues with or reassures them
           - event: flow_node
             text_matches: ['^question_information_trust$']

@@ -285,7 +285,7 @@ def question_node(index: int) -> NodeConfig:
                 properties={
                     "summary": {
                         "type": "string",
-                        "description": "A short English summary of what they said, faithful to their views. Describe any 'other' theme here.",
+                        "description": "What they said, in their own words and language (Lingala, French or both, as spoken), not translated or reworded; leave out only fillers and repetition. Describe any 'other' theme here.",
                     },
                     "themes": {
                         "type": "array",
