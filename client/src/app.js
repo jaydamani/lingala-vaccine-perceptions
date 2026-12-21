@@ -225,12 +225,11 @@ class VoiceChatClient {
       const [verb, id] = kind.split(' '); // "answer <question id>", "skipped <question id>"
       if (kind === 'user' || kind === 'assistant') {
         this.addConversationMessage(text, kind === 'user' ? 'user' : 'bot');
-        if (kind === 'user') this.call.lastUser = text;
         return;
       }
       if (kind === 'latency') {
         // user stopped speaking -> bot started speaking, for the reply to the last user turn
-        this.call.latencies.push({ ms: fields.ms, parts: fields.parts ?? {}, after: this.call.lastUser });
+        this.call.latencies.push({ ms: fields.ms, parts: fields.parts ?? {} });
         return;
       }
       if (kind === 'outcome') this.call.outcome = text;
@@ -363,14 +362,15 @@ class VoiceChatClient {
 
     const actions = el('form', 'summary-actions');
     actions.method = 'dialog'; // its Close button closes the dialog natively, as Escape does
-    const toggle = el('button', 'control', 'Latency →');
-    toggle.type = 'button';
-    toggle.addEventListener('click', () => {
-      latency.hidden = !latency.hidden;
-      interview.hidden = !latency.hidden;
-      toggle.textContent = latency.hidden ? 'Latency →' : '← Interview';
+    const next = el('button', 'control', 'Next →');
+    next.type = 'button';
+    const close = el('button', 'control', 'Close');
+    close.hidden = true;
+    next.addEventListener('click', () => {
+      interview.hidden = next.hidden = true;
+      latency.hidden = close.hidden = false;
     });
-    actions.append(toggle, el('button', 'control', 'Close'));
+    actions.append(next, close);
     card.append(head, interview, latency, actions);
 
     card.addEventListener('close', () => card.remove());
@@ -378,76 +378,87 @@ class VoiceChatClient {
     card.showModal();
   }
 
-  // The summary's second page: response latency per bot reply (UserBotLatencyObserver).
+  // The summary's second page: where reply latency goes, per service (UserBotLatencyObserver).
   latencyPage() {
     const turns = this.call.latencies;
-    const sorted = turns.map((t) => t.ms).sort((a, b) => a - b);
     // Same nearest-rank percentile as the call file's call_end line (interview.py).
-    const pct = (q) => (sorted.length ? `${sorted[Math.floor(q * (sorted.length - 1))]} ms` : '–');
-    const page = el('div');
+    const pct = (values, q) => {
+      const s = [...values].sort((a, b) => a - b);
+      return s.length ? s[Math.floor(q * (s.length - 1))] : null;
+    };
+    const ms = (v) => (v == null ? '–' : `${Math.round(v)} ms`);
+    const totals = turns.map((t) => t.ms);
+    const page = el('div', 'latency-page');
 
     const stats = el('div', 'summary-stats');
     for (const [value, label] of [
       [turns.length, 'replies measured'],
-      [pct(0.5), 'median'],
-      [pct(0.95), 'p95'],
-      [pct(1), 'slowest'],
+      [ms(pct(totals, 0.5)), 'median reply'],
+      [ms(pct(totals, 0.95)), 'p95 reply'],
+      [ms(pct(totals, 1)), 'slowest reply'],
     ]) {
       const stat = el('div');
       stat.append(el('b', '', value), el('span', '', label));
       stats.append(stat);
     }
-
-    // Where the time goes: each stage's average over all replies (a stage a reply skipped counts 0).
-    const stages = {};
-    for (const { parts } of turns) {
-      for (const [name, ms] of Object.entries(parts)) stages[name] = (stages[name] ?? 0) + ms;
-    }
-    const avgTotal = turns.reduce((sum, t) => sum + t.ms, 0) / (turns.length || 1);
-    const byStage = el('table');
-    const stageHeader = el('tr');
-    stageHeader.append(el('th', '', 'Stage · service'), el('th', '', 'Average'), el('th', '', 'Share'));
-    byStage.append(stageHeader);
-    for (const [name, sum] of Object.entries(stages).sort((a, b) => b[1] - a[1])) {
-      const avg = Math.round(sum / turns.length);
-      const share = el('td', 'latency');
-      const bar = el('span', 'bar');
-      bar.style.width = `${(avg / avgTotal) * 100}%`;
-      share.append(el('span', '', `${Math.round((avg / avgTotal) * 100)}%`), bar);
-      const tr = el('tr', 'done');
-      tr.append(el('td', '', name), el('td', '', `${avg} ms`), share);
-      byStage.append(tr);
-    }
-
-    const table = el('table');
-    const header = el('tr');
-    header.append(el('th', '', '#'), el('th', '', 'Reply to'), el('th', '', 'Latency'));
-    table.append(header);
-    const max = sorted.at(-1) ?? 1;
-    turns.forEach(({ ms, parts, after }, i) => {
-      const tr = el('tr', 'done');
-      const reply = el('td');
-      reply.append(el('div', '', after ? `"${after}"` : '(opening)'));
-      const split = Object.entries(parts).map(([name, v]) => `${name} ${v} ms`).join(' · ');
-      if (split) reply.append(el('div', 'note', split));
-      const cell = el('td', 'latency');
-      const bar = el('span', 'bar');
-      bar.style.width = `${(ms / max) * 100}%`;
-      cell.append(el('span', '', `${ms} ms`), bar);
-      tr.append(el('td', '', i + 1), reply, cell);
-      table.append(tr);
-    });
-    if (!turns.length) {
-      const tr = el('tr');
-      const td = el('td', '', 'No replies measured.');
-      td.colSpan = 3;
-      tr.append(td);
-      table.append(tr);
-    }
-
     page.append(stats);
-    if (Object.keys(stages).length) page.append(byStage);
-    page.append(table);
+
+    // Each service's timings, over the replies it took part in. "LLM inference (BasetenLLMService)".
+    const byService = {};
+    for (const { parts } of turns) {
+      for (const [name, v] of Object.entries(parts)) (byService[name] ??= []).push(v);
+    }
+    const services = Object.entries(byService)
+      .map(([name, values]) => {
+        const [, stage, svc] = name.match(/^(.*?)(?: \((.+)\))?$/);
+        const sum = values.reduce((a, b) => a + b, 0);
+        return { stage, svc, values, sum };
+      })
+      .sort((a, b) => b.sum - a.sum);
+    if (!services.length) {
+      page.append(el('p', 'note latency-empty', 'No replies measured.'));
+      return page;
+    }
+    const grand = services.reduce((a, s) => a + s.sum, 0);
+
+    // One stacked bar: how an average reply's time splits between services.
+    const stack = el('div', 'latency-stack');
+    services.forEach((s, i) => {
+      const seg = el('span');
+      seg.style.flexGrow = s.sum;
+      seg.style.setProperty('--seg', `var(--seg-${i % 6})`);
+      seg.title = `${s.svc ?? s.stage}: ${Math.round((s.sum / grand) * 100)}%`;
+      stack.append(seg);
+    });
+    page.append(stack);
+
+    const list = el('div', 'latency-services');
+    services.forEach((s, i) => {
+      const card = el('div', 'latency-service');
+      card.style.setProperty('--seg', `var(--seg-${i % 6})`);
+      const head = el('div', 'latency-service-head');
+      const name = el('div');
+      name.append(el('b', '', s.svc ?? s.stage));
+      if (s.svc) name.append(el('span', 'note', s.stage));
+      head.append(el('span', 'swatch'), name, el('span', 'share', `${Math.round((s.sum / grand) * 100)}%`));
+      const nums = el('div', 'latency-nums');
+      for (const [label, v] of [
+        ['avg', s.sum / s.values.length],
+        ['median', pct(s.values, 0.5)],
+        ['p95', pct(s.values, 0.95)],
+        ['max', pct(s.values, 1)],
+      ]) {
+        const n = el('div');
+        n.append(el('b', '', ms(v)), el('span', '', label));
+        nums.append(n);
+      }
+      card.append(head, nums);
+      if (s.values.length < turns.length) {
+        card.append(el('div', 'note', `in ${s.values.length} of ${turns.length} replies`));
+      }
+      list.append(card);
+    });
+    page.append(list);
     return page;
   }
 

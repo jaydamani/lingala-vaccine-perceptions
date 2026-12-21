@@ -438,7 +438,7 @@ select.control {
 
 .summary-actions {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 0.75rem 1rem;
   border-top: 1px solid var(--border);
 }
@@ -514,19 +514,99 @@ select.control {
   color: var(--muted-foreground);
 }
 
-.summary-card td.latency {
-  width: 12rem;
-  white-space: nowrap;
+/* Latency page: one stacked bar, then a card per service */
+.latency-page {
+  --seg-0: var(--agent-foreground);
+  --seg-1: var(--client-foreground);
+  --seg-2: var(--active-background);
+  --seg-3: oklch(0.77 0.16 70);
+  --seg-4: var(--inactive-background);
+  --seg-5: var(--muted-foreground);
 }
 
-.summary-card .bar {
-  display: block;
-  height: 0.25rem;
-  margin-top: 0.25rem;
-  background: var(--agent-foreground);
+.latency-empty {
+  padding: 1rem;
+}
+
+.latency-stack {
+  display: flex;
+  gap: 2px;
+  height: 0.625rem;
+  margin: 1rem 1rem 0;
+  overflow: hidden;
   border-radius: 999px;
 }
 
-.summary-card table + table {
-  border-top: 1px solid var(--border);
+.latency-stack span {
+  background: var(--seg);
+}
+
+.latency-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.latency-service {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--seg);
+  border-radius: var(--radius);
+}
+
+.latency-service-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.625rem;
+}
+
+.latency-service-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.latency-service-head b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.latency-service-head .note {
+  font-size: 0.75rem;
+}
+
+.latency-service .swatch {
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-top: 0.3rem;
+  background: var(--seg);
+  border-radius: 999px;
+}
+
+.latency-service .share {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.latency-nums {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.latency-nums b {
+  display: block;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.latency-nums span,
+.latency-service > .note {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.latency-service > .note {
+  margin-top: 0.5rem;
 }
