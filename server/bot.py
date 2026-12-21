@@ -169,6 +169,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 UserIdleTimeoutUpdateFrame(timeout=SILENCE_SECS),
             ]
         )
+        # The eval harness's skip_tts, read once: RTVI flips it around each typed turn,
+        # so a fixed line queued mid-turn would otherwise be spoken.
+        flow_manager.state["skip_tts"] = bool(llm._skip_tts)  # ponytail: private attr
         await flow_manager.initialize(consent_node())
 
     async def on_silence(line: str):
@@ -177,11 +180,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         silences += 1
         if silences < 2:
             call.append_line("silence", line)
-            await worker.queue_frames(say(SCRIPT["silence"][line]))
+            await worker.queue_frames(say(SCRIPT["silence"][line], flow_manager.state.get("skip_tts", False)))
         else:
             call.append_line("silence", "goodbye")
             call.outcome = "no_response"
-            await worker.queue_frames(say(SCRIPT["silence"]["goodbye"]) + [EndFrame()])
+            await worker.queue_frames(say(SCRIPT["silence"]["goodbye"], flow_manager.state.get("skip_tts", False)) + [EndFrame()])
 
     async def on_user_turn(content: str | None):
         nonlocal silences

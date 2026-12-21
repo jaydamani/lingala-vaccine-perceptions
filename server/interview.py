@@ -15,6 +15,7 @@ import yaml
 from pipecat.flows import ActionConfig, FlowManager, FlowsFunctionSchema, NodeConfig
 from pipecat.frames.frames import (
     Frame,
+    LLMConfigureOutputFrame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
@@ -74,14 +75,18 @@ def question_task(q: dict, done: bool = False) -> str:
     )
 
 
-def say(text: str) -> list[Frame]:
+def say(text: str, skip_tts: bool = False) -> list[Frame]:
     """A fixed line, framed as an LLM response: TTS speaks it, the assistant
-    aggregator adds it to the context, and RTVI reports it as LLM text."""
-    return [LLMFullResponseStartFrame(), LLMTextFrame(text), LLMFullResponseEndFrame()]
+    aggregator adds it to the context, and RTVI reports it as LLM text.
+
+    skip_tts: a text session (evals). The LLM stamps its own skip_tts on passing text,
+    and RTVI clears it around each typed turn, so set it again first."""
+    frames = [LLMFullResponseStartFrame(), LLMTextFrame(text), LLMFullResponseEndFrame()]
+    return [LLMConfigureOutputFrame(skip_tts=True), *frames] if skip_tts else frames
 
 
 async def _say(action: dict, flow_manager: FlowManager):
-    await flow_manager.worker.queue_frames(say(action["text"]))
+    await flow_manager.worker.queue_frames(say(action["text"], flow_manager.state.get("skip_tts", False)))
 
 
 async def _spoken(action: dict, flow_manager: FlowManager):
