@@ -48,7 +48,7 @@ Goal: {goal}
 
 After each reply, do the first of these that applies:
 1. They ask you to repeat the question: repeat it exactly as quoted above.
-2. The reply is vague, one word or unsure: ask the question once more in other words, as one short question. Never suggest an answer or list options.
+2. The reply is vague, one word or unsure: ask the question once more in other words, as one short sentence with a single question mark. Never suggest an answer, offer alternatives or add a second question.
 3. Otherwise: call record_answer and say nothing.
 
 Themes you can tag:
@@ -310,7 +310,7 @@ def question_node(index: int) -> NodeConfig:
         "functions": [
             FlowsFunctionSchema(
                 name="record_answer",
-                description="Record the respondent's answer to the current question, once they have answered (after at most one re-ask of a vague answer).",
+                description="Record the respondent's answer to the current question, once they have answered. A vague, one-word or unsure first reply is not an answer yet: re-ask it once before calling this.",
                 properties={
                     "summary": {
                         "type": "string",

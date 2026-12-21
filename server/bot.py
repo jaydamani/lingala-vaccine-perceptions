@@ -96,7 +96,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     llm = BasetenLLMService(
         api_key=os.environ["BASETEN_API_KEY"],
         settings=BasetenLLMService.Settings(
-            model=os.getenv("BASETEN_MODEL") or "deepseek-ai/DeepSeek-V4-Flash-0731"
+            model=os.getenv("BASETEN_MODEL") or "deepseek-ai/DeepSeek-V4-Flash-0731",
+            # Low, not none: with none it skips re-asking vague answers; high added ~6s.
+            extra={"reasoning_effort": "low"},
         ),
     )
 
