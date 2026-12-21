@@ -7,6 +7,7 @@ requires-python = ">=3.11,<3.15"
 dependencies = [
     "pipecat-ai[elevenlabs,google,runner,silero,webrtc]>=1.19.0",
     "pipecatcloud",
+    "pyyaml>=6.0.5",
 ]
 
 [dependency-groups]
