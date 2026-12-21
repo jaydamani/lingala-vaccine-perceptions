@@ -389,30 +389,3 @@ def consent_node() -> NodeConfig:
         "respond_immediately": False,
     }
 
-
-if __name__ == "__main__":
-    # Self-check: age arithmetic, and that the script's skip_if names real questions and themes.
-    today = date(2026, 12, 20)
-    assert age_in_years(34, None, today) == 34
-    assert age_in_years(None, "1985", today) == 40
-    assert age_in_years(None, "2008-12-20", today) == 18
-    assert age_in_years(None, "2008-12-21", today) == 17
-    assert age_in_years(None, "2008-13-01", today) is None
-    assert age_in_years(None, "long ago", today) is None
-    q_text = "Q?"
-    said = [developer(f'You just asked: "{q_text}"'), {"role": "user", "content": "a"}]
-    assert replies_since(said, q_text) == 1
-    # The spoken question may be missing and the bot may re-ask it; the count goes on.
-    said += [{"role": "assistant", "content": f"Hm? {q_text}"}, {"role": "user", "content": "b"}]
-    assert replies_since(said, q_text) == 2
-    assert replies_since([{"role": "user", "content": "a"}], q_text) == 0
-    q0 = QUESTIONS[0]
-    ctx = [developer(question_task(q0)), {"role": "assistant", "content": q0["text"]}]
-    record_now(ctx, q0)
-    assert ctx[0]["content"] == question_task(q0, done=True) and "once more" not in ctx[0]["content"]
-    ids = [q["id"] for q in QUESTIONS]
-    for i, q in enumerate(QUESTIONS):
-        if skip := q.get("skip_if"):
-            assert ids.index(skip["question"]) < i, q["id"]
-            assert skip["theme"] in QUESTIONS[ids.index(skip["question"])]["themes"], q["id"]
-    print("ok")

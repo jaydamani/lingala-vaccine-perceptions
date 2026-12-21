@@ -16,6 +16,7 @@ dev = [
     # dependency, so `uv sync --no-dev` leaves it out of the deployed image.
     "pipecat-ai[evals]>=1.19.0",
     "pyright>=1.1.404,<2",
+    "pytest>=9.2.0",
     "ruff>=0.12.11,<1",
 ]
 
@@ -23,3 +24,7 @@ dev = [
 line-length = 100
 [tool.ruff.lint]
 select = ["I", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
