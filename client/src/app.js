@@ -27,7 +27,6 @@ class VoiceChatClient {
     this.micStatus = document.getElementById('mic-status');
     this.conversationLog = document.getElementById('conversation-log');
     this.eventsLog = document.getElementById('events-log');
-    this.recordedLog = document.getElementById('recorded-log');
 
     // Populate transport selector with available transports
     this.transportSelect.innerHTML = '';
@@ -116,7 +115,6 @@ class VoiceChatClient {
             } else if (data.kind === 'outcome') {
               this.outcome = data.text;
             } else if (data.kind !== 'call_start') {
-              this.addEvent(data.kind, data.text, this.recordedLog);
               this.recorded.push(data);
             }
           },
@@ -178,7 +176,6 @@ class VoiceChatClient {
     this.recorded = [];
     this.outcome = 'disconnected'; // until the bot reports one
     this.conversationLog.innerHTML = '';
-    this.recordedLog.innerHTML = '';
   }
 
   onDisconnected() {
@@ -242,7 +239,7 @@ class VoiceChatClient {
     this.conversationLog.scrollTop = this.conversationLog.scrollHeight;
   }
 
-  addEvent(eventName, data, log = this.eventsLog) {
+  addEvent(eventName, data) {
     const eventDiv = document.createElement('div');
     eventDiv.className = 'event-entry';
 
@@ -270,8 +267,8 @@ class VoiceChatClient {
     eventDiv.appendChild(nameSpan);
     eventDiv.appendChild(dataSpan);
 
-    log.appendChild(eventDiv);
-    log.scrollTop = log.scrollHeight;
+    this.eventsLog.appendChild(eventDiv);
+    this.eventsLog.scrollTop = this.eventsLog.scrollHeight;
   }
 }
 
